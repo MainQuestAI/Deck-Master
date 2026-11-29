@@ -17,7 +17,7 @@ It applies to human contributors and coding agents alike.
 
 The core and backend live in `rust/`, production tools in the standalone
 Python package `deck-tools/`, WebUI in `frontend/`, and the four role Skills
-in `deck-skill/`; see the [Rust rebuild plan](docs/specs/rust-rebuild/README.md).
+in `deck-skill/`; see the [v2 architecture contract](docs/specs/rust-rebuild/README.md).
 The previous Python workbench and official old-project exporter have been removed.
 `deck import` still accepts existing `legacy-export.v1` archives.
 
