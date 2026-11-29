@@ -1,75 +1,24 @@
-# Deck Master roadmap
+# Deck Master Roadmap
 
-当前架构与操作边界以 [AGENTS.md](AGENTS.md) 和 [Rust 重写开发稿](docs/specs/rust-rebuild/README.md) 为准。
-作者入口是 Rust `deck`、独立 `deck-tools`、WebUI 与 `deck-skill/`；旧 Python 工作台与官方旧项目导出器已移出仓库。
-安装与首次运行见 [getting-started](docs/getting-started.md)，当前跟进与限制见 [1.1.4 说明](docs/releases/1.1.4.md)。
+Deck Master 的现行架构与合同以 [AGENTS.md](AGENTS.md) 和 [v2 架构与实现合同](docs/specs/rust-rebuild/README.md) 为准。本文记录 2.0 演进主线；包版本、已合入代码与公开 GitHub Release 分别核验，已发布版本以 [GitHub Releases](https://github.com/MainQuestAI/Deck-Master/releases) 和 [CHANGELOG.md](CHANGELOG.md) 为准。
 
-下一轮「商业表达与专家共创改稿闭环」为**拟实施**，版本号未定。
-通过会话与分文件包按切片推进，采用的设计并回既有 Rust 开发稿段落，不整包复制进仓库另建第二套权威；
-入口身份见 [Spec 索引](docs/specs/README.md)。
+## 当前主线：Deck Master 2.0
 
-## 历史：1.0.0 / RC4–RC5 已合入时点记录
+| 阶段 | 目标 | 核心交付与状态 |
+| --- | --- | --- |
+| **1.1.4（已发布）** | 稳定加固补丁 | 项目格式 7、依据投影、子进程隔离、EXIF 归一、本地 HTTP 安全加固与跨平台修复（见 [1.1.4 说明](docs/releases/1.1.4.md)） |
+| **2.0-α（已合入 `main`）** | 内核清理与纯 Python 原生输出 | `ops` 模块化、统一错误码与 `--error-format json`、`run start` 局部强校验与 `run call` 依据守卫、纯 Python `python-pptx` 原生生成（去除 Node.js 运行时依赖）、native+SVG 混合构建、企业 PPTX 母版主题与一等 CLI（`deck icon search` / `run crop` / `run validate` / `style theme`） |
+| **2.0-β（已合入 `main`）** | WebUI 商业表达闭环 | 格式 7 意图与论证编辑、字段级冲突对照、单页 Host 交接、native 一等对照与带结论采用、构建与当前审阅分列及按 `workspace_id` 隔离的草稿连续性 |
+| **2.0-rc（推进中）** | 分发、文档与质量验收 | 预编译包分发与 `macos-15` CI（已合入）；四角色 Skill 瘦身至 30 KB 与结构测试、v2 合同重写与历史 spec 归档（本阶段）；可复跑合成质量基准与盲评模板、桌面 PowerPoint/WPS 往返验收与 `v2.0.0` 发布（待推进） |
 
-下文保留旧线当时的工作与验收语境，不是当前推进主线或开工清单。
-旧 Narrative 合同、writer 等级（含 writer floor）、方法冻结与证明链已在 Rust 线退役，不是新开发前置。
-维护者验收记录只说明特定版本与机器上的观察，不构成跨环境保证。
+## 明确不做（长期边界）
 
-The 1.0.0 source line includes the merged RC4 increment (PR124) and normal
-installed native independent review (PR125). The
-[RC4 specification](docs/specs/deck-master-next-iteration-20261019/README.md)
-and [candidate ledger](https://github.com/MainQuestAI/Deck-Master/blob/111bf8fae9e9995d2fa14ab8f23c9d746bed553a/tests/rebuild/fixtures/history/rc4/iteration-20261019/execution-ledger.json)
-retain that increment's historical development contract and dated evidence.
-Current installation, Host requirements and known limitations are in the
-[first-run guide](docs/getting-started.md).
-The package version, a built candidate, an active installation and a public
-GitHub Release are separate facts. This roadmap does not announce a release.
+以下机制已在 Rust 线退役，不在 2.0 及后续路线中加回（完整禁区见 [v2 合同 §2.1](docs/specs/rust-rebuild/README.md#21-禁区已退役不得加回)）：
 
-PR127 merged the content-method catalog and bounded Host selection; PR128/129
-merged feedback governance and documentation navigation for that source line.
-PR130 merged fixed-revision content/method reading, evidence and bounded review
-handoffs. The catalog and governance describe the old line, not a new development prerequisite.
-The 1.0.0 publication preparation was tracked in the
-[release preparation record](docs/releases/1.0.0-preparation.md).
+- 内置 LLM Provider 或账号托管（保持 0 内置 Provider，推理与生图由外部 Host 执行）
+- 旧 Python 工作台、旧 `deck-master` 命令、writer 等级、资格链与冻结方法清单
+- PPTX 反向导回 deck、服务端多项目登录平台、数字比例配额门禁
 
-### Included RC4 work at that time
+## 历史记录
 
-1. N1: recover ordinary input updates from committed receipts, preserve
-   legacy requests, and align the bounded HTTP/Python entry points.
-2. N2: recover interrupted installation transactions while preserving path
-   ownership, opt-out behavior and exact rollback replay.
-3. N3: freeze Task methods and argument validation policy; apply the Review
-   methods required by the actual scope.
-4. N4: negotiate complete, deduplicated v2 reading contexts and reduce
-   repeated history decoding without weakening recovery evidence.
-5. N5: keep active instructions, contract mirrors and candidate/install
-   identities consistent.
-6. N6: make a concrete canonical method improvement and apply it to a
-   complete normal task, with actual revisions and applicable checks.
-
-The Runtime, CAS, immutable sources, four Skills and native
-image → SVG → editable PPT chain were that source line's architecture.
-Its content-only work ended with the requested content; it did not silently
-start image or PPT production. The Rust rebuild superseded that architecture.
-
-### Candidate closure at that time
-
-The candidate workflow called for the unit matrix, real rendering, required
-browser and installed/offline checks, with unavailable capabilities recorded on
-the affected items. Engineering checks did not stand in for actual method
-application, professional approval or user feedback.
-
-Public release and installation activation required their own authorization.
-The old rollback rule did not lower a project's writer floor; the Rust line has no writer floor.
-Check [GitHub Releases](https://github.com/MainQuestAI/Deck-Master/releases)
-for published assets; source version `1.0.0` alone does not publish them.
-
-### Later decisions proposed at that time
-
-That candidate's evidence was intended to inform further content/layout improvements
-or a narrower service/Task boundary refactor. New providers, databases and
-unrelated architecture rewrites were outside that increment.
-
-Earlier preview milestones remain in
-[the historical iteration plan](https://github.com/MainQuestAI/Deck-Master/blob/62dfcfc5637f0bee2358074c4458047689dd5299/docs/archive/pre-rebuild/docs/releases/2026-07-09-1.0.0-iteration-plan.md).
-Use [CONTRIBUTING](CONTRIBUTING.md) for development and
-[AGENTS](AGENTS.md) for task routing.
+1.0.x 与 1.1.x 的历史发版记录保留在 [docs/releases/](docs/releases/README.md) 与 [CHANGELOG.md](CHANGELOG.md)；开发规范见 [AGENTS.md](AGENTS.md)，贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。

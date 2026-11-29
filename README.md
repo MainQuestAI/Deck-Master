@@ -26,15 +26,15 @@ Three principles guide the product:
   serve that purpose.
 
 These principles guide product development. The current workbench connects
-content planning, editable SVG/PPT production, review and revision through the
+content planning, editable native/SVG PPTX production, review and revision through the
 `deck` CLI and a local Web UI. See the [capability boundaries](#capability-boundaries)
-for current implementation limits.
+for current implementation limits and the [roadmap](ROADMAP.md) for the 2.0 release track.
 
-**Version:** `1.1.4` (Rust CLI `deck`, Python file tools `deck-tools`, WebUI).
+**Latest published release:** `1.1.4` (`2.0` is under active development on `main`).
 Source version, built artifacts, an active install and a published GitHub
 Release are separate facts. Start with the
 [installation and first-run guide](docs/getting-started.md). See
-[1.1.4 release notes](docs/releases/1.1.4.md) for changes and known limits. **License:** Apache-2.0.
+[1.1.4 release notes](docs/releases/1.1.4.md) and [ROADMAP.md](ROADMAP.md) for status and limits. **License:** Apache-2.0.
 
 The current authoring path is the Rust core in `rust/`, file tools in
 `deck-tools/`, the WebUI in `frontend/` served by `deck serve`, and the Codex
@@ -145,23 +145,25 @@ archive into a new directory. The archive is read without modification.
 loopback URL, and serves the embedded WebUI. Host or Origin that is not this
 process's loopback address is rejected. There is no login or session token.
 
-The UI shows the overview and gallery (originals, compiled previews, stale
-marks), copy and speaker-notes editing, open reviews, run status and cancel,
-candidate comparison and manual adopt, build and Markdown/PPTX download, and
-version restore. The browser does not start image or SVG runs; the Host uses
-`deck run` on the CLI. The UI does not list every project: one `deck serve`
-process serves one project.
+The UI shows the overview and gallery (originals, native/SVG previews, stale
+marks), intent/argument/copy/speaker-notes editing, field-level conflict
+resolution, open reviews and Host handoff, run status and cancel, same-page
+candidate comparison and manual adopt (with comparison notes for native pages),
+build and Markdown/PPTX download (separating build-source and current content
+reviews), and version restore. The browser does not start image, native, or SVG
+runs; the Host uses `deck run` on the CLI. The UI does not list every project:
+one `deck serve` process serves one project.
 
 Keep the printed URL private. The server binds `127.0.0.1` only.
 
 ## Capability Boundaries
 
-1. Produced PPTX contains editable shapes and text. Supported tables explicitly
-   marked `data-native-table="true"` with complete grid and ownership bindings
-   become native PPT tables; ordinary drawn tables remain shapes/text. Charts
-   are not Office-native spreadsheet-backed data charts.
+1. Produced PPTX uses pure-Python `python-pptx` for native plans (no Node.js
+   runtime dependency) and supports per-page mixed native + SVG builds as well
+   as corporate `.pptx` template themes (`deck style theme set`). Charts are
+   not Office-native spreadsheet-backed data charts.
 2. Incomplete work can be saved, exported as Markdown, and built. Missing or
-   stale SVG pages are listed next to download; export is not blocked.
+   stale pages are listed next to download; export is not blocked.
 3. Cancelled runs and results whose page basis has changed are stored and not
    adopted automatically. A later result for the same run page is an explicit
    candidate.
@@ -179,21 +181,21 @@ The 2026-11-04 maintainer check is in the
 deck doctor --fonts 'Source Han Sans SC'
 ```
 
-Checks the deck-tools interpreter, `soffice`, `pdftoppm`, `fc-match`, and the
-named fonts. Missing tools keep the real reason; nothing falls back to a
-fixture.
+Checks the deck-tools interpreter, `rsvg-convert`, `soffice`, `pdftoppm`,
+`fc-match`, and the named fonts. Missing tools keep the real reason; nothing
+falls back to a fixture.
 
 ## Project Docs
 
-Start with the [documentation index](docs/README.md). Historical reports do not
-certify the current source line; see the [archive index](docs/archive/README.md).
+Start with the [documentation index](docs/README.md) and the [roadmap](ROADMAP.md).
 
 - [Installation, first run, Host requirements and known limitations](docs/getting-started.md)
 - [1.1.4 release notes](docs/releases/1.1.4.md)
-- [Rust rebuild plan (current architecture)](docs/specs/rust-rebuild/README.md)
+- [v2 Architecture and Implementation Contract](docs/specs/rust-rebuild/README.md)
+- [Roadmap](ROADMAP.md)
 - [Product Philosophy (Chinese)](docs/product-philosophy.md)
-- [下一轮拟实施：商业表达与专家共创改稿闭环（版本号未定）](docs/specs/README.md#当前架构与下一轮拟实施主题)
-- [2026-10-29 商业表达历史规划与产品目的](docs/specs/deck-master-business-expression-20261029/README.md)
+- [Web UI Design & Interaction Baseline](DESIGN.md)
+- [Host Contract](docs/host-contract.md)
 - [Agent entry](AGENTS.md)
 - [deck-master](deck-skill/deck-master/SKILL.md), [deck-content](deck-skill/deck-content/SKILL.md), [deck-design](deck-skill/deck-design/SKILL.md), [deck-review](deck-skill/deck-review/SKILL.md)
 - [Support and Feedback](SUPPORT.md)
