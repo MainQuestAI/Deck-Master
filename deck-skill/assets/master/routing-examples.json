@@ -1,6 +1,6 @@
 {
   "status": "rewritten-historical-reference",
-  "note": "这些条目来自旧路由示例，已改写成 deck-master、deck-content、deck-design、deck-review 的当前职责。本文件不是新线命令，不要求运行旧协议、旧范围名或 Python deck-master。",
+  "note": "当前四项职责（deck-master、deck-content、deck-design、deck-review）的路由对照示例，仅用于判断分工，不是可执行命令。",
   "examples": [
     {
       "id": "full-deck",
