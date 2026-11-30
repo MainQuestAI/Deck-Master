@@ -20,7 +20,7 @@ def job(tmp_path, text):
 def add_native(tmp_path, config):
     plan = tmp_path / 'plan.json'
     write_json(plan, {'schema': 'deck.native_plan.v1', 'page': 'n', 'background': 'FFFFFF', 'canvas_px': {'w': 800, 'h': 450},
-        'ops': [{'op': 'text', 'text': 'Native', 'atom_id': 'atom:n:title', 'bbox': [20, 20, 500, 60], 'size': 30}]})
+        'ops': [{'op': 'text', 'text': 'Native', 'atom_id': 'atom:n:title', 'bbox': [20, 20, 500, 60], 'size': 30, 'font': resolve_host_font()}]})
     config['pages'].insert(0, {'id': 'n', 'content': {'title': 'Native'}, 'notes': '', 'plan': str(plan)})
     config['output'] = str(tmp_path / 'mixed')
 
