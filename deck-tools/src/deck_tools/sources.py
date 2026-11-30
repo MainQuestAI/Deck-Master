@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .errors import SourceUnreadable, SourceUnsupported, SourceNeedsTool
+from .zip_safety import BoundedZipFile
 
 SUPPORTED_TEXT_FORMATS = {"txt", "md"}
 SUPPORTED_STRUCTURED_FORMATS = {"json"}
@@ -170,36 +171,19 @@ def _read_pdf(path: Path) -> SourceExtract:
     )
 
 
-MAX_ZIP_MEMBER_BYTES = 50 * 1024 * 1024
-MAX_ZIP_TOTAL_BYTES = 200 * 1024 * 1024
-MAX_ZIP_RATIO = 100
-
-
-def _check_zip_limits(archive: zipfile.ZipFile, path: Path, members: list[str] | None = None) -> None:
-    entries = [archive.getinfo(name) for name in members] if members is not None else archive.infolist()
-    total = 0
-    for info in entries:
-        if info.file_size > MAX_ZIP_MEMBER_BYTES:
-            raise SourceUnreadable(str(path), f"压缩包成员过大，超过安全上限：{info.filename}")
-        total += info.file_size
-        if total > MAX_ZIP_TOTAL_BYTES:
-            raise SourceUnreadable(str(path), "压缩包总解压体积超过安全上限")
-        if info.file_size > 1024 * 1024 and info.compress_size > 0:
-            if info.file_size / info.compress_size > MAX_ZIP_RATIO:
-                raise SourceUnreadable(str(path), f"压缩包压缩比异常，已拒绝读取：{info.filename}")
-
-
 def _read_docx(path: Path) -> SourceExtract:
     namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
     try:
-        with zipfile.ZipFile(path) as archive:
-            _check_zip_limits(archive, path, members=["word/document.xml"])
+        with BoundedZipFile(path) as archive:
             xml_bytes = archive.read("word/document.xml")
-    except (zipfile.BadZipFile, KeyError) as exc:
+    except (zipfile.BadZipFile, KeyError, ValueError) as exc:
         raise SourceUnreadable(str(path), f"unreadable DOCX: {exc}")
     import xml.etree.ElementTree as ET
 
-    root = ET.fromstring(xml_bytes)
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError as exc:
+        raise SourceUnreadable(str(path), f"unreadable DOCX: {exc}") from exc
     locators: list[dict] = []
     counter = 0
     has_images=any(e.tag.rsplit("}",1)[-1] in ("drawing","pict") for e in root.iter())
@@ -290,11 +274,10 @@ def _read_pptx(path: Path) -> SourceExtract:
         return cleaned
 
     def read_xml(archive: zipfile.ZipFile, part_name: str):
-        _check_zip_limits(archive, path, members=[part_name])
         return etree.fromstring(archive.read(part_name), parser=parser)
 
     try:
-        with zipfile.ZipFile(path) as archive:
+        with BoundedZipFile(path) as archive:
             names = set(archive.namelist())
             slide_parts: list[str] = []
             if "ppt/presentation.xml" in names and "ppt/_rels/presentation.xml.rels" in names:
@@ -376,7 +359,7 @@ def _read_pptx(path: Path) -> SourceExtract:
                 text_parts.append("\n".join(page_lines))
     except SourceUnreadable:
         raise
-    except (zipfile.BadZipFile, KeyError, etree.XMLSyntaxError) as exc:
+    except (zipfile.BadZipFile, KeyError, etree.XMLSyntaxError, ValueError) as exc:
         raise SourceUnreadable(str(path), f"unreadable PPTX: {exc}")
     return SourceExtract(
         original_uri=str(path),

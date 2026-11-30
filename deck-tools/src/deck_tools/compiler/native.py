@@ -43,6 +43,9 @@ def normalize_notes(text):
 
 def notes_records(data):
     """Read complete body-placeholder notes in actual presentation relationship order."""
+    from ..zip_safety import validate_package
+
+    validate_package(io.BytesIO(data) if isinstance(data, bytes) else data)
     deck = Presentation(io.BytesIO(data) if isinstance(data, bytes) else data)
     rows = []
     for index, slide in enumerate(deck.slides, 1):
@@ -160,6 +163,7 @@ def emit_svg_slide(pres, page, width, height, fonts, *, blank_layout=None):
 
     layout = blank_layout if blank_layout is not None else select_blank_layout(pres)
     slide = pres.slides.add_slide(layout)
+    width, height = int(pres.slide_width) / 9525, int(pres.slide_height) / 9525
     k = min(width / page['width'], height / page['height'])
     slide.name = page['page_id']
     if page.get('speaker_notes'):
@@ -297,9 +301,9 @@ def emit_svg_slide(pres, page, width, height, fonts, *, blank_layout=None):
 
 
 def emit(pages, width, height, fonts, output, *, template_path=None):
-    from ..native.generate import select_blank_layout
+    from ..native.generate import select_blank_layout, template_presentation
 
-    pres = Presentation(str(template_path)) if template_path else Presentation()
+    pres = template_presentation(template_path) if template_path else Presentation()
     if not template_path:
         pres.slide_width = round(width * 9525)
         pres.slide_height = round(height * 9525)

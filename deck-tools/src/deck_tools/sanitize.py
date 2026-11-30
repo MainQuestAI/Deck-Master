@@ -10,6 +10,7 @@ import zlib
 from lxml import etree as ET
 from urllib.parse import urlparse, parse_qs
 from pathlib import Path
+from .zip_safety import BoundedZipFile
 
 class OperationError(ValueError):
     pass
@@ -609,7 +610,7 @@ def _clean_pptx(data, where, *, keep_notes=False, page_ids=None):
     import posixpath
 
     try:
-        source = zipfile.ZipFile(io.BytesIO(data))
+        source = BoundedZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
         reject(where, "invalid PPTX archive")
     names = source.namelist()
@@ -744,7 +745,7 @@ def sanitize_template(data, where):
     from pptx import Presentation
 
     try:
-        source = zipfile.ZipFile(io.BytesIO(data))
+        source = BoundedZipFile(io.BytesIO(data))
     except zipfile.BadZipFile:
         reject(where, "模板不是有效的 PPTX 文件")
     names = source.namelist()

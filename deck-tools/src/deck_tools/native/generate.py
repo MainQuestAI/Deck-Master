@@ -13,14 +13,13 @@ import zipfile
 import zlib
 
 from lxml import etree
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.opc.package import Part
-from pptx.opc.packuri import PackURI
 from pptx.util import Emu, Pt
 
 from ..render import NeedsTool, RendererError, executable, run
@@ -30,10 +29,11 @@ from .plan import (
     NS,
     SLIDE_WIDTH_EMU,
     _resolve_native_fonts,
-    _validate_color,
     page_directory,
     read_json,
     validate_plan,
+    validate_structure,
+    icon_file,
 )
 from .readback import detect_missing_visual_objects
 
@@ -371,14 +371,12 @@ def _add_icon_op(
     emu_per_px: float,
     object_name: str,
     icons_dir: Path,
-    svg_counter: list[int],
     warnings: list[dict],
 ) -> None:
     x, y, w, h = op["bbox"]
     cx = max(1, round(w * emu_per_px))
     cy = max(1, round(h * emu_per_px))
-    name = op["icon_id"].removeprefix("tabler-outline/")
-    svg_text = (icons_dir / f"{name}.svg").read_text(encoding="utf-8").replace(
+    svg_text = icon_file(op["icon_id"], icons_dir).read_text(encoding="utf-8").replace(
         "currentColor", f"#{_hex(op.get('color') or '000000')}"
     )
     svg_bytes = svg_text.encode("utf-8")
@@ -415,8 +413,7 @@ def _add_icon_op(
     )
     pic.name = object_name
 
-    svg_counter[0] += 1
-    partname = PackURI(f"/ppt/media/icon-{svg_counter[0]}.svg")
+    partname = slide.part.package.next_partname("/ppt/media/icon-%d.svg")
     svg_part = Part(partname, "image/svg+xml", slide.part.package, svg_bytes)
     rel_id = slide.part.relate_to(svg_part, RT.IMAGE)
 
@@ -619,27 +616,35 @@ def emit_native_slide(
     *,
     emu_per_px_val: float | None = None,
     icons_dir: Path = ICONS,
-    svg_counter: list[int] | None = None,
     warnings: list[dict] | None = None,
     blank_layout=None,
-    preserve_theme_background: bool = False,
 ) -> None:
     """Append one native plan slide to an existing python-pptx Presentation."""
     from ..compiler.native import _write_notes
 
-    _validate_color(plan.get("background"), "background")
-    if svg_counter is None:
-        svg_counter = [0]
+    validate_structure(plan)
     if warnings is None:
         warnings = []
     layout = blank_layout if blank_layout is not None else select_blank_layout(prs)
     slide = prs.slides.add_slide(layout)
     slide._element.find(f"{{{_P_NS}}}cSld").set("name", plan["page"])
-    if not preserve_theme_background:
+    if plan["background"] != "none":
         _set_slide_background(slide, plan["background"])
 
-    scale = emu_per_px_val if emu_per_px_val is not None else (int(prs.slide_width) / plan["canvas_px"]["w"])
-    for idx, op in enumerate(plan["ops"]):
+    scale = emu_per_px_val if emu_per_px_val is not None else min(
+        int(prs.slide_width) / plan["canvas_px"]["w"],
+        int(prs.slide_height) / plan["canvas_px"]["h"],
+    )
+    offset_x = (int(prs.slide_width) / scale - plan["canvas_px"]["w"]) / 2
+    offset_y = (int(prs.slide_height) / scale - plan["canvas_px"]["h"]) / 2
+    for idx, original in enumerate(plan["ops"]):
+        op = dict(original)
+        if op["op"] == "arrow":
+            for key in ("start", "end"):
+                op[key] = [original[key][0] + offset_x, original[key][1] + offset_y]
+        else:
+            x, y, w, h = original["bbox"]
+            op["bbox"] = [x + offset_x, y + offset_y, w, h]
         object_name = f"native_{idx}"
         kind = op["op"]
         if kind == "text":
@@ -649,7 +654,7 @@ def emit_native_slide(
         elif kind == "arrow":
             _add_arrow_op(slide, op, scale, object_name)
         elif kind == "icon":
-            _add_icon_op(slide, op, scale, object_name, icons_dir, svg_counter, warnings)
+            _add_icon_op(slide, op, scale, object_name, icons_dir, warnings)
         elif kind == "image":
             _add_image_op(slide, op, scale, object_name, page)
         elif kind == "table":
@@ -661,6 +666,14 @@ def emit_native_slide(
     _write_notes(slide, notes_text)
 
 
+def template_presentation(template_path):
+    # Historical attachments are immutable; clean a working copy at the use boundary.
+    from ..sanitize import sanitize_template
+
+    cleaned, _info = sanitize_template(Path(template_path).read_bytes(), "theme.pptx")
+    return Presentation(io.BytesIO(cleaned))
+
+
 def generate(
     pages: list[dict],
     output: Path | str,
@@ -668,6 +681,7 @@ def generate(
     mode: str,
     icons_dir: Path = ICONS,
     template_path: Path | str | None = None,
+    canvas: dict | None = None,
 ):
     """Emit a native PPTX purely via python-pptx without Node.js or pptxgenjs."""
     if mode not in ("single", "deck") or not pages or (mode == "single" and len(pages) != 1):
@@ -678,31 +692,22 @@ def generate(
     if mode == "single":
         findings = [validate_plan(plan, page) for plan, page in zip(plans, pages)]
 
-    canvas = plans[0]["canvas_px"]
-    for idx, plan in enumerate(plans[1:], 2):
-        if plan["canvas_px"]["w"] != canvas["w"] or plan["canvas_px"]["h"] != canvas["h"]:
-            raise ValueError(
-                f"整套各页画布尺寸必须一致：第 1 页 {canvas['w']}×{canvas['h']}，"
-                f"第 {idx} 页 {plan['canvas_px']['w']}×{plan['canvas_px']['h']}"
-            )
-
-    prs = Presentation(str(template_path)) if template_path else Presentation()
+    for plan in plans:
+        validate_structure(plan)
+    source_canvas = plans[0]["canvas_px"]
+    prs = template_presentation(template_path) if template_path else Presentation()
     if not template_path:
-        prs.slide_width = Emu(SLIDE_WIDTH_EMU)
-        prs.slide_height = Emu(round(SLIDE_WIDTH_EMU * canvas["h"] / canvas["w"]))
-    emu_per_px_val = int(prs.slide_width) / canvas["w"]
+        prs.slide_width = Emu(round(canvas["slide_width_in"] * 914400)) if canvas else Emu(SLIDE_WIDTH_EMU)
+        prs.slide_height = Emu(round(canvas["slide_height_in"] * 914400)) if canvas else Emu(round(SLIDE_WIDTH_EMU * source_canvas["h"] / source_canvas["w"]))
     blank_layout = select_blank_layout(prs)
 
-    svg_counter = [0]
     warnings: list[dict] = []
     for page, plan in zip(pages, plans):
         emit_native_slide(
             prs,
             page,
             plan,
-            emu_per_px_val=emu_per_px_val,
             icons_dir=icons_dir,
-            svg_counter=svg_counter,
             warnings=warnings,
             blank_layout=blank_layout,
         )
@@ -727,8 +732,9 @@ def render(job):
         Path(job["output"]).resolve() if "output" in job else page_directory(job["work"], page["id"])
     )
     plans = [read_json(page["plan"])]
+    validate_structure(plans[0])
     resolved_fonts = _resolve_native_fonts(plans)
-    pptx, findings, _warnings = generate([page], directory / "page.pptx", mode="single")
+    pptx, findings, _warnings = generate([page], directory / "page.pptx", mode="single", template_path=job.get("theme"), canvas=job.get("canvas"))
     # Isolated conversion avoids picking up PNGs from an earlier, longer deck.
     with tempfile.TemporaryDirectory(prefix="deck-native-render-") as temp:
         images = package_render_deck(pptx, temp, fonts=resolved_fonts)
@@ -740,13 +746,15 @@ def render(job):
     comparison = directory / "side-by-side.png"
     with Image.open(page["source_image"]) as source, Image.open(preview) as rendered:
         source = source.convert("RGB")
-        rendered = rendered.convert("RGB").resize(source.size)
-        combined = Image.new("RGB", (source.width * 2, source.height + 30), "white")
-        combined.paste(source, (0, 30))
-        combined.paste(rendered, (source.width, 30))
+        panel = (source.width, max(1, round(source.width * rendered.height / rendered.width)))
+        source = ImageOps.contain(source, panel)
+        rendered = ImageOps.contain(rendered.convert("RGB"), panel)
+        combined = Image.new("RGB", (panel[0] * 2, panel[1] + 30), "white")
+        combined.paste(source, ((panel[0] - source.width) // 2, 30 + (panel[1] - source.height) // 2))
+        combined.paste(rendered, (panel[0], 30))
         labels = ImageDraw.Draw(combined)
         labels.text((10, 8), "source", fill="black")
-        labels.text((source.width + 10, 8), "render", fill="black")
+        labels.text((panel[0] + 10, 8), "render", fill="black")
         combined.save(comparison)
     visual_warnings = detect_missing_visual_objects(page.get("source_image"), preview, plans[0])
     if visual_warnings:
