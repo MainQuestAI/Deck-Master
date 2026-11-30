@@ -8,7 +8,7 @@ import tempfile
 
 from .. import sanitize
 from .generate import generate
-from .plan import _resolve_native_fonts, read_json
+from .plan import _resolve_native_fonts, read_json, validate_structure
 from .readback import readback
 
 
@@ -18,6 +18,8 @@ def assemble(job):
     output = (Path(job["work"]) / "native" / "deck.pptx").resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     plans = [read_json(p["plan"]) for p in job["pages"]]
+    for plan in plans:
+        validate_structure(plan)
     resolved_fonts = _resolve_native_fonts(plans)
     template_path = job.get("theme")
     with tempfile.NamedTemporaryFile(
@@ -32,6 +34,7 @@ def assemble(job):
             temporary,
             mode="deck",
             template_path=template_path,
+            canvas=job.get("canvas"),
         )
         temporary.write_bytes(
             sanitize.pptx(

@@ -889,3 +889,42 @@ fn serve_binds_explicit_port_and_serves_webui_and_api() {
     let _ = child.kill();
     let _ = child.wait();
 }
+
+#[test]
+fn relative_tools_python_is_resolved_before_the_job_changes_directory() {
+    let python = std::path::PathBuf::from(std::env::var_os("DECK_TOOLS_PYTHON").unwrap());
+    let directory = python.parent().unwrap().parent().unwrap();
+    let relative = python.strip_prefix(directory).unwrap();
+    let unavailable_tools = tempfile::tempdir().unwrap();
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_deck"))
+        .current_dir(directory)
+        .env("DECK_TOOLS_PYTHON", relative)
+        .env(
+            "DECK_MASTER_RSVG_CONVERT",
+            unavailable_tools.path().join("missing-rsvg-convert"),
+        )
+        .arg("doctor")
+        .output()
+        .unwrap();
+    assert_eq!(
+        result.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(value["status"], "needs_tool");
+    let python_check = value["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["name"] == "python")
+        .unwrap();
+    assert_eq!(python_check["available"], true);
+    assert_eq!(
+        Path::new(python_check["path"].as_str().unwrap())
+            .canonicalize()
+            .unwrap(),
+        python.canonicalize().unwrap()
+    );
+}

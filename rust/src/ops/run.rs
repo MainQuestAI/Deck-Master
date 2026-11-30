@@ -190,51 +190,43 @@ fn evidence_gate_message(version: i64, lines: &[String], snippet: &str) -> Strin
     )
 }
 
-fn write_original_image_snapshot(dir: &Path, deck: &Deck, ids: &[String]) -> Result<()> {
-    let mut originals = serde_json::Map::new();
-    for page_id in ids {
-        let file = deck
-            .page(page_id)
-            .and_then(|page| page.image.as_ref())
-            .map(|image| image.file.clone());
-        originals.insert(page_id.clone(), json!(file));
+pub(super) fn start_snapshot(
+    connection: &rusqlite::Connection,
+    id: i64,
+) -> Result<Option<crate::model::Snapshot>> {
+    if !store::has_column(connection, "runs", "start_version_id")? {
+        return Ok(None);
     }
-    let path = dir.join(".original-images.json");
-    let temporary = path.with_extension("json.tmp");
-    std::fs::write(&temporary, serde_json::to_vec(&Value::Object(originals))?)?;
-    std::fs::rename(temporary, path)?;
-    Ok(())
+    let version: Option<i64> = connection.query_row(
+        "SELECT start_version_id FROM runs WHERE id=?",
+        [id],
+        |row| row.get(0),
+    )?;
+    version
+        .map(|version| {
+            Ok(crate::model::Snapshot {
+                version,
+                deck: store::load(connection, version)?,
+            })
+        })
+        .transpose()
 }
 
-/// Image basis hashes content, layout, purpose, and style only. An upload while
-/// the run is open changes `page.image.file` without changing that hash, so
-/// auto-adopt compares the file recorded at run start instead.
-fn original_image_unchanged(root: &Path, run_id: i64, page_id: &str, page: &Page) -> Result<bool> {
-    let path = root
-        .join("work")
-        .join(run_id.to_string())
-        .join(".original-images.json");
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
-        Err(error) => return Err(error.into()),
-    };
-    let recorded: serde_json::Map<String, Value> = serde_json::from_slice(&bytes)
-        .map_err(|error| Error::DataCorrupt(format!("原图起点记录无法读取：{error}")))?;
-    let Some(value) = recorded.get(page_id) else {
+// Uploads do not change image basis. Compare the durable start snapshot as well.
+fn original_image_unchanged(
+    connection: &rusqlite::Connection,
+    run_id: i64,
+    page_id: &str,
+    page: &Page,
+) -> Result<bool> {
+    let Some(started) = start_snapshot(connection, run_id)? else {
         return Ok(false);
     };
-    let started = match value {
-        Value::Null => None,
-        Value::String(file) => Some(file.as_str()),
-        _ => {
-            return Err(Error::DataCorrupt(
-                "原图起点记录里的文件名不是字符串".into(),
-            ));
-        }
+    let Some(original) = started.deck.page(page_id) else {
+        return Ok(false);
     };
-    let current = page.image.as_ref().map(|image| image.file.as_str());
-    Ok(started == current)
+    Ok(original.image.as_ref().map(|image| &image.file)
+        == page.image.as_ref().map(|image| &image.file))
 }
 
 pub fn run_start(
@@ -377,15 +369,17 @@ pub fn run_start(
             staging = next_staging;
             continue;
         }
+        store::migrate_latest(&tx)?;
         tx.execute(
-            "INSERT INTO runs(kind,status,max_calls) VALUES (?,'open',?)",
+            "INSERT INTO runs(kind,status,max_calls,start_version_id) VALUES (?,'open',?,?)",
             params![
                 kind,
                 if kind == "image" {
                     Some(max_calls.unwrap_or(ids.len() as i64 * 2))
                 } else {
                     None
-                }
+                },
+                current.version
             ],
         )?;
         let id = tx.last_insert_rowid();
@@ -398,15 +392,6 @@ pub fn run_start(
         tx.commit()?;
         break id;
     };
-    if kind == "image"
-        && let Err(error) =
-            write_original_image_snapshot(staging.path(), &staged_snapshot.deck, ids)
-    {
-        let tx = store.transaction()?;
-        tx.execute("UPDATE runs SET status='cancelled' WHERE id=?", [id])?;
-        tx.commit()?;
-        return Err(error);
-    }
     let final_work = work_root.join(id.to_string());
     let kept = staging.keep();
     if let Err(error) = std::fs::rename(&kept, &final_work) {
@@ -667,6 +652,34 @@ pub(super) fn runs_paged(
     Ok((hydrate_runs(connection, deck, rows)?, total, has_more))
 }
 
+pub(super) fn closed_runs_page(
+    connection: &rusqlite::Connection,
+    deck: &Deck,
+    before: Option<i64>,
+    limit: usize,
+) -> Result<(Vec<Value>, Option<i64>)> {
+    let mut query = connection.prepare("SELECT id,kind,status,max_calls,calls_used FROM runs WHERE status!='open' AND (?1 IS NULL OR id<?1) ORDER BY id DESC LIMIT ?2")?;
+    let mut rows = query
+        .query_map(rusqlite::params![before, limit as i64 + 1], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<RunRow>, _>>()?;
+    let more = rows.len() > limit;
+    rows.truncate(limit);
+    let next = if more {
+        rows.last().map(|row| row.0)
+    } else {
+        None
+    };
+    Ok((hydrate_runs(connection, deck, rows)?, next))
+}
+
 pub(super) fn page_job(store: &Store, deck: &Deck, page: &Page, svg: &Path) -> Result<Value> {
     let mut assets = serde_json::Map::new();
     for asset in &deck.style.assets {
@@ -675,9 +688,11 @@ pub(super) fn page_job(store: &Store, deck: &Deck, page: &Page, svg: &Path) -> R
             json!(store.file(&asset.file)?.canonicalize()?),
         );
     }
-    Ok(
-        json!({"pages":[{"id":page.id,"content":page.content,"notes":page.notes,"svg":svg.canonicalize()?}],"canvas":deck.style.canvas,"fonts":deck.style.fonts,"assets":assets}),
-    )
+    let mut job = json!({"pages":[{"id":page.id,"content":page.content,"notes":page.notes,"svg":svg.canonicalize()?}],"canvas":deck.style.canvas,"fonts":deck.style.fonts,"assets":assets});
+    if let Some(theme) = &deck.style.theme {
+        job["theme"] = json!(store.file(theme)?.canonicalize()?);
+    }
+    Ok(job)
 }
 
 pub fn run_result(project: &Path, id: i64, page_id: &str, source: &Path) -> Result<Value> {
@@ -686,6 +701,11 @@ pub fn run_result(project: &Path, id: i64, page_id: &str, source: &Path) -> Resu
     let (kind, _, _, _) = run_record(&store.connection, id)?;
     let (old, _, _) = run_page(&store.connection, id, page_id)?;
     let snapshot = store.current()?;
+    let snapshot = if kind == "native" {
+        start_snapshot(&store.connection, id)?.unwrap_or(snapshot)
+    } else {
+        snapshot
+    };
     let checked_version = snapshot.version;
     let mut data = std::fs::read(source)?;
     if kind == "svg" {
@@ -719,8 +739,15 @@ pub fn run_result(project: &Path, id: i64, page_id: &str, source: &Path) -> Resu
             .iter()
             .find(|p| p.id == page_id)
             .ok_or_else(|| Error::Input("页面已删除；请保留原文件".into()))?;
-        let (packed, png, mut checked, comparison) =
-            native_result(&store, id, page, source, &data, temporary.path())?;
+        let (packed, png, mut checked, comparison) = native_result(
+            &store,
+            id,
+            &snapshot.deck,
+            page,
+            source,
+            &data,
+            temporary.path(),
+        )?;
         let submitted: NativePack = serde_json::from_slice(&packed)?;
         let plans = result_plans(&store, id, page_id, Some(&submitted.plan))?;
         let layout = shared_layout_warnings(&plan_refs(&plans))
@@ -783,7 +810,6 @@ pub fn run_result(project: &Path, id: i64, page_id: &str, source: &Path) -> Resu
             serde_json::to_vec_pretty(&findings)?,
         )?;
     }
-    let root = store.root.clone();
     let tx = store.transaction()?;
     let (_, status, _, _) = run_record(&tx, id)?;
     let mut snapshot = store::current(&tx)?;
@@ -800,7 +826,7 @@ pub fn run_result(project: &Path, id: i64, page_id: &str, source: &Path) -> Resu
     let (_, current_state, previous) = run_page(&tx, id, page_id)?;
     let image_still_original = if kind == "image" {
         match snapshot.deck.pages.iter().find(|p| p.id == page_id) {
-            Some(page) => original_image_unchanged(&root, id, page_id, page)?,
+            Some(page) => original_image_unchanged(&tx, id, page_id, page)?,
             None => true,
         }
     } else {
@@ -947,6 +973,17 @@ pub fn run_adopt_with_options(
     } else {
         file.clone()
     };
+    if adopted_file != file {
+        let work = store.root.join("work").join(id.to_string());
+        match std::fs::copy(
+            work.join(format!("readback-{file}.json")),
+            work.join(format!("readback-{adopted_file}.json")),
+        ) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
     let tx = store.transaction()?;
     if run_page(&tx, id, page_id)?.2.as_deref() != Some(file.as_str()) {
         return Err(Error::conflict("候选已更新；请读取当前候选后重新采用"));
@@ -966,7 +1003,9 @@ pub fn run_adopt_with_options(
         page.image = artifact;
     } else if kind == "native" {
         page.native = artifact;
-        page.preview = preview.clone();
+        if page.svg.is_none() {
+            page.preview = preview.clone();
+        }
     } else {
         page.svg = artifact;
         page.preview = preview.clone();

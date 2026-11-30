@@ -438,25 +438,33 @@ else
         ;;
     esac
     if [ -n "$sha256_spec" ]; then
-      expected_sha=""
+      checksum_input="$sha256_spec"
       case "$sha256_spec" in
         http://*|https://*)
-          expected_sha=$(curl -fsSL "$sha256_spec" | awk '{print $1}' | head -n 1)
+          checksum_input="${stage_dir}/SHA256SUMS"
+          curl -fsSL "$sha256_spec" -o "$checksum_input"
           ;;
-        *)
-          if [ -f "$sha256_spec" ]; then
-            expected_sha=$(awk '{print $1}' "$sha256_spec" | head -n 1)
-          else
-            expected_sha=$sha256_spec
-          fi
-          ;;
+        *) ;;
       esac
-      "$host_python" - "$local_archive" "$expected_sha" <<'VERIFY_SHA'
-import hashlib, pathlib, sys
+      "$host_python" - "$local_archive" "$checksum_input" "$archive_spec" <<'VERIFY_SHA'
+import hashlib, pathlib, re, sys
+from urllib.parse import urlsplit, unquote
 archive = pathlib.Path(sys.argv[1])
-expected = sys.argv[2].strip().lower()
-if len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected):
-    raise SystemExit("install.sh: 无效的 SHA-256 校验值：" + expected)
+spec = sys.argv[2]
+raw = pathlib.Path(spec).read_text() if pathlib.Path(spec).is_file() else spec
+name = pathlib.Path(unquote(urlsplit(sys.argv[3]).path) if sys.argv[3].startswith(('http://', 'https://')) else sys.argv[3]).name
+lines = [line.strip() for line in raw.splitlines() if line.strip()]
+if len(lines) == 1 and re.fullmatch(r'[0-9a-fA-F]{64}', lines[0]):
+    expected = lines[0].lower()
+else:
+    matches = []
+    for line in lines:
+        match = re.fullmatch(r'([0-9a-fA-F]{64})[ \t]+[ *](.+)', line)
+        if match and match[2].removeprefix('./') == name:
+            matches.append(match[1].lower())
+    if len(matches) != 1:
+        raise SystemExit(f"install.sh: SHA-256 清单必须唯一匹配 {name}，实际匹配 {len(matches)} 项")
+    expected = matches[0]
 actual = hashlib.sha256(archive.read_bytes()).hexdigest().lower()
 if actual != expected:
     raise SystemExit(f"install.sh: 预编译包 SHA-256 校验失败（期望 {expected}，实际 {actual}）；已中止安装。")

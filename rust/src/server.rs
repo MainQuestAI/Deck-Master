@@ -142,18 +142,10 @@ fn status_header(value: &Value) -> Result<Header> {
     // Reports, notes and findings belong in the body, never in a download header.
     let keys = [
         "id",
-        "url",
         "version_id",
+        "current_version",
+        "build_mode",
         "input_changed",
-        "warning",
-        "build_missing_pages",
-        "missing_pages",
-        "stale_pages",
-        "stale_images",
-        "warnings",
-        "incomplete_basis_pages",
-        "content_review",
-        "current_content_review",
     ];
     let value: serde_json::Map<String, Value> = keys
         .into_iter()
@@ -171,6 +163,19 @@ fn status_header(value: &Value) -> Result<Header> {
         }
     }
     header("X-Deck-Status", &ascii)
+}
+
+fn accepts_json(request: &Request) -> bool {
+    request
+        .headers()
+        .iter()
+        .filter(|h| h.field.equiv("Accept"))
+        .any(|h| {
+            h.value
+                .as_str()
+                .split(',')
+                .any(|value| value.split(';').next().unwrap_or("").trim() == "application/json")
+        })
 }
 
 fn identifier(text: &str) -> Result<i64> {
@@ -228,6 +233,27 @@ fn build_response(project: &Path) -> Result<ResponseBox> {
 fn route(project: &Path, request: &mut Request) -> Result<ResponseBox> {
     let url = request.url().to_owned();
     let (path, query) = url.split_once('?').unwrap_or((&url, ""));
+    let identities: Vec<_> = request
+        .headers()
+        .iter()
+        .filter(|h| h.field.equiv("X-Deck-Workspace"))
+        .collect();
+    // Bind writes to the project the author actually read, even after a service restart.
+    if path.starts_with("/api/")
+        && (matches!(request.method(), Method::Put | Method::Post) || !identities.is_empty())
+    {
+        if identities.len() != 1 || identities[0].value.as_str().is_empty() {
+            return Err(Error::Input(
+                "请求需要 X-Deck-Workspace；请刷新作品后重试".into(),
+            ));
+        }
+        if identities[0].value.as_str() != ops::project_workspace_id(project)? {
+            return json_response(
+                409,
+                json!({"code":"workspace_mismatch", "error":"服务已切换作品；输入仍保留在原作品，请刷新查看当前作品"}),
+            );
+        }
+    }
     match (request.method(), path) {
         (Method::Get, "/api/reviews") => {
             let mut status = None;
@@ -374,12 +400,28 @@ fn route(project: &Path, request: &mut Request) -> Result<ResponseBox> {
                     .boxed()),
             }
         }
-        (Method::Get, path) if path.starts_with("/api/versions/") => {
-            let version = identifier(&path[14..])?;
+        (Method::Get, "/api/versions" | "/api/runs") => {
+            let mut before = None;
+            let mut limit = if path == "/api/runs" { 20 } else { 50 };
+            for pair in query.split('&').filter(|pair| !pair.is_empty()) {
+                let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+                match key {
+                    "before" => before = Some(identifier(value)?),
+                    "limit" => limit = (identifier(value)? as usize).min(500),
+                    _ => return Err(Error::Input("分页只接受 before 和 limit".into())),
+                }
+            }
             json_response(
                 200,
-                serde_json::to_value(ops::version_get(project, version)?)?,
+                ops::workspace_page(project, &path[5..], before, limit)?,
             )
+        }
+        (Method::Get, path) if path.starts_with("/api/runs/") => {
+            json_response(200, ops::workspace_run(project, identifier(&path[10..])?)?)
+        }
+        (Method::Get, path) if path.starts_with("/api/versions/") => {
+            let version = identifier(&path[14..])?;
+            json_response(200, ops::version_view(project, version)?)
         }
         (Method::Put, "/api/deck") => {
             let base = query
@@ -399,7 +441,7 @@ fn route(project: &Path, request: &mut Request) -> Result<ResponseBox> {
             let submitted: Value = serde_json::from_slice(&data)?;
             let patch = crate::ops::put_patch(submitted.clone(), false)?;
             match ops::put(project, base, patch) {
-                Ok(snapshot) => json_response(200, serde_json::to_value(snapshot)?),
+                Ok(snapshot) => json_response(200, ops::version_view(project, snapshot.version)?),
                 Err(Error::Conflict { items, .. }) => json_response(
                     409,
                     json!({
@@ -420,6 +462,9 @@ fn route(project: &Path, request: &mut Request) -> Result<ResponseBox> {
         (Method::Post, "/api/build") => build_response(project),
         (Method::Get, "/api/export/md") => {
             let (markdown, status) = ops::export_markdown(project)?;
+            if accepts_json(request) {
+                return json_response(200, json!({"text":markdown,"status":status}));
+            }
             Ok(Response::from_string(markdown)
                 .with_header(header("Content-Type", content_type("deck.md"))?)
                 .with_header(header(
@@ -435,7 +480,15 @@ fn route(project: &Path, request: &mut Request) -> Result<ResponseBox> {
                 .as_str()
                 .ok_or_else(|| Error::Tool("导出缺少文件路径".into()))?;
             let file = File::open(path)?;
+            let name = Path::new(path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or_else(|| Error::Tool("导出文件名有误".into()))?;
+            let url = format!("/api/files/{}", name.split('.').next().unwrap_or(""));
             value.as_object_mut().map(|o| o.remove("path"));
+            if accepts_json(request) {
+                return json_response(200, json!({"url":url,"status":value}));
+            }
             Ok(Response::from_file(file)
                 .with_header(header("Content-Type", content_type("deck.pptx"))?)
                 .with_header(header(
@@ -462,10 +515,10 @@ fn route(project: &Path, request: &mut Request) -> Result<ResponseBox> {
                 )?)
                 .boxed())
         }
-        (Method::Post, path) if path.starts_with("/api/restore/") => json_response(
-            200,
-            serde_json::to_value(ops::restore(project, identifier(&path[13..])?)?)?,
-        ),
+        (Method::Post, path) if path.starts_with("/api/restore/") => {
+            let snapshot = ops::restore(project, identifier(&path[13..])?)?;
+            json_response(200, ops::version_view(project, snapshot.version)?)
+        }
         (Method::Post, path) if path.starts_with("/api/pages/") && path.ends_with("/image") => {
             let page_raw = path
                 .strip_prefix("/api/pages/")
@@ -659,14 +712,24 @@ mod tests {
                 .with_path(url)
                 .with_body("{}");
             if is_write {
-                builder = builder.with_header(header("Content-Type", "application/json").unwrap());
+                builder = builder
+                    .with_header(header("Content-Type", "application/json").unwrap())
+                    .with_header(
+                        header(
+                            "X-Deck-Workspace",
+                            &ops::project_workspace_id(path).unwrap(),
+                        )
+                        .unwrap(),
+                    );
             }
             let mut request = builder.into();
             let response = route(path, &mut request).or_else(error_response).unwrap();
             assert_eq!(response.status_code().0, expected_status, "{url}");
             let body: Value = serde_json::from_reader(response.into_reader()).unwrap();
             if expected_status == 200 {
-                assert_eq!(body, serde_json::to_value(&saved).unwrap());
+                assert_eq!(body["version"], saved.version);
+                assert_eq!(body["deck"], serde_json::to_value(&saved.deck).unwrap());
+                assert_eq!(body["artifact_status"]["build_mode"], "empty");
             } else {
                 assert!(body["error"].is_string());
                 assert!(body.get("deck").is_none());

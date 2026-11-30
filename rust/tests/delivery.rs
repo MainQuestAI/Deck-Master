@@ -1591,3 +1591,63 @@ fn concurrent_run_call_respects_max_calls_barrier() {
     let shown = ops::run_show(&path, Some(id)).unwrap();
     assert_eq!(shown["runs"][0]["calls_used"], 2);
 }
+
+#[test]
+fn historical_build_warnings_only_use_native_pages_selected_in_that_build() {
+    let temp = tempfile::tempdir().unwrap();
+    ops::new(temp.path(), "历史构建".into()).unwrap();
+    edit(
+        temp.path(),
+        json!({"order":["p1","p2","p3"],"pages":[{"id":"p1"},{"id":"p2"},{"id":"p3"}]}),
+    );
+    let mut store = Store::open(temp.path()).unwrap();
+    let mut deck = store.current().unwrap().deck;
+    let png = store.add_file(b"preview", "png").unwrap();
+    let pptx = store
+        .add_file(b"synthetic build selection", "pptx")
+        .unwrap();
+    let svg = store.add_file(b"<svg/>", "svg").unwrap();
+    for index in 0..3 {
+        let id = &deck.pages[index].id;
+        let file = store.add_file(&serde_json::to_vec(&json!({
+            "plan":{"ops":[{"op":"text","atom_id":format!("atom:{id}:title"),"bbox":[40,30,500,48]}]},
+            "assets":[],"render_png":png,"note":"对照"
+        })).unwrap(), "native.json").unwrap();
+        let basis = ops::basis("native", &deck, &deck.pages[index]).unwrap();
+        deck.pages[index].native = Some(Artifact { file, basis });
+    }
+    let tx = store.transaction().unwrap();
+    let version = store::append(&tx, &mut deck, "原生构建来源").unwrap();
+    tx.execute("INSERT INTO builds(version_id,input_digest,pptx_file,findings_json,missing_pages) VALUES (?,'synthetic',?,'{\"status\":\"pass\",\"findings\":[]}','[]')", rusqlite::params![version, pptx]).unwrap();
+    tx.commit().unwrap();
+    let mut empty = deck.clone();
+    empty.pages.clear();
+    let tx = store.transaction().unwrap();
+    store::append(&tx, &mut empty, "移除当前页").unwrap();
+    tx.commit().unwrap();
+    for report in [
+        ops::build_detail(temp.path(), 1).unwrap(),
+        ops::export_pptx(temp.path()).unwrap(),
+    ] {
+        assert_eq!(report["build_mode"], "native");
+        assert_eq!(report["warnings"].as_array().unwrap().len(), 3);
+    }
+    let basis = ops::basis("svg", &deck, &deck.pages[2]).unwrap();
+    deck.pages[2].native.as_mut().unwrap().basis = format!("svg-v3:{}", "0".repeat(64));
+    deck.pages[2].svg = Some(Artifact { file: svg, basis });
+    let tx = store.transaction().unwrap();
+    let version = store::append(&tx, &mut deck, "混合构建来源").unwrap();
+    tx.execute("INSERT INTO builds(version_id,input_digest,pptx_file,findings_json,missing_pages) VALUES (?,'synthetic',?,'{\"status\":\"pass\",\"findings\":[]}','[]')", rusqlite::params![version, pptx]).unwrap();
+    tx.commit().unwrap();
+    deck.pages[2].svg = None;
+    let tx = store.transaction().unwrap();
+    store::append(&tx, &mut deck, "当前改用原生").unwrap();
+    tx.commit().unwrap();
+    for report in [
+        ops::build_detail(temp.path(), 2).unwrap(),
+        ops::export_pptx(temp.path()).unwrap(),
+    ] {
+        assert_eq!(report["build_mode"], "mixed");
+        assert_eq!(report["warnings"], json!([]));
+    }
+}

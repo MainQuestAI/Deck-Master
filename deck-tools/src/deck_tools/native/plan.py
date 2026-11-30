@@ -56,13 +56,13 @@ def inside_box(bbox, w, h):
         raise ValueError("bbox 超出原图画布")
 
 
-def icon_file(icon_id):
+def icon_file(icon_id, icons_dir=ICONS):
     prefix = "tabler-outline/"
     if not isinstance(icon_id, str) or not icon_id.startswith(prefix):
         raise ValueError("图标必须来自 Tabler outline")
     name = icon_id[len(prefix) :]
-    candidate = (ICONS / f"{name}.svg").resolve()
-    if not candidate.is_relative_to(ICONS.resolve()) or "/" in name or not candidate.is_file():
+    candidate = (Path(icons_dir) / f"{name}.svg").resolve()
+    if not candidate.is_relative_to(Path(icons_dir).resolve()) or "/" in name or not candidate.is_file():
         raise ValueError(f"图标不存在：{icon_id}")
     return candidate
 
@@ -337,12 +337,60 @@ def _plan_warnings(plan, atoms, groups):
     return warnings
 
 
+def validate_structure(plan):
+    """Check required JSON shapes before geometry or emission indexes into them."""
+    def fields(value, required, where):
+        if not isinstance(value, dict):
+            raise ValueError(f"{where} 必须是对象")
+        for key, kind in required.items():
+            if key not in value or not isinstance(value[key], kind):
+                raise ValueError(f"{where}.{key} 缺失或类型有误")
+
+    fields(plan, {"schema": str, "page": str, "canvas_px": dict, "background": str, "ops": list}, "plan")
+    fields(plan["canvas_px"], {"w": (int, float), "h": (int, float)}, "canvas_px")
+    w, h = number(plan["canvas_px"]["w"]), number(plan["canvas_px"]["h"])
+    if min(w, h) <= 0:
+        raise ValueError("画布尺寸必须大于零")
+    _validate_color(plan["background"], "background", allow_none=True)
+    required = {
+        "text": {"text": str, "atom_id": str}, "shape": {"type": str},
+        "arrow": {"start": list, "end": list}, "icon": {"icon_id": str},
+        "image": {"file": str}, "table": {"col_widths": list, "row_heights": list, "cells": list},
+    }
+    for index, op in enumerate(plan["ops"]):
+        where = f"ops[{index}]"
+        fields(op, {"op": str}, where)
+        kind = op["op"]
+        if kind not in required:
+            raise ValueError(f"不支持的原语：{kind}")
+        fields(op, required[kind], where)
+        if kind == "arrow":
+            for point in (op["start"], op["end"]):
+                if len(point) != 2:
+                    raise ValueError("箭头端点必须是 [x,y]")
+                inside_box([*point, 0, 0], w, h)
+        else:
+            inside_box(op.get("bbox"), w, h)
+        if kind == "shape" and op["type"] == "custom":
+            fields(op, {"points": list}, where)
+            for point in op["points"]:
+                if not isinstance(point, list) or len(point) != 2:
+                    raise ValueError("custom 点必须是 bbox 内的 [x,y]")
+        if kind == "table":
+            for row in op["cells"]:
+                if not isinstance(row, list):
+                    raise ValueError("表格每行必须是单元格数组")
+                for cell in row:
+                    fields(cell, {"atom_id": str, "text": str}, where + ".cells")
+
+
 def validate_plan(plan, page):
+    validate_structure(plan)
     if plan.get("schema") != "deck.native_plan.v1" or plan.get("page") != page["id"]:
         raise ValueError("plan 格式或页编号不匹配")
     if "notes" in plan:
         raise ValueError("讲稿通过 page.notes 传入，不写进 plan")
-    _validate_color(plan.get("background"), "background")
+    _validate_color(plan.get("background"), "background", allow_none=True)
     w, h = number(plan["canvas_px"]["w"]), number(plan["canvas_px"]["h"])
     if min(w, h) <= 0:
         raise ValueError("画布尺寸必须大于零")
@@ -449,7 +497,7 @@ def validate_plan(plan, page):
             raise ValueError("上屏文字必须使用 text 或 table 原语")
     groups = column_cell_ids(projected)
     omitted = _omitted_column_labels(plan, atoms, groups)
-    missing = set(atoms) - covered - omitted
+    missing = {key for key, value in atoms.items() if value.strip()} - covered - omitted
     if missing:
         raise ValueError("plan 缺少正文 atom：" + "、".join(sorted(missing)))
     result = {"page": page["id"], "atoms": len(covered)}

@@ -152,6 +152,30 @@ test('remove preserves all drafts, selects the previous neighbor and reopens the
   assert.equal(puts().length, 1);
 });
 
+for (const reader of [false, true]) {
+  test(`clean draft stays readable after Host removes its page from the ${reader ? 'page' : 'content'} view`, async t => {
+    await mount(t, ['p1']);
+    await act(async () => { state.editPage('p1'); });
+    await act(async () => { state.closeDrawer(); });
+    const before = structuredClone(state.drafts.p1);
+    showReader = reader;
+    payload = { ...payload, version: payload.version + 1, deck: { ...payload.deck, pages: [] } };
+    await act(async () => {
+      await state.refresh();
+      root.render(createElement(DeckMasterProvider, null, createElement(Probe)));
+    });
+    await click('查看未保存输入');
+    assert.deepEqual(state.drafts.p1, before);
+    assert.equal(state.drawer, 'editor');
+    showReader = true;
+    await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(Probe))); });
+    const dialog = document.querySelector('[role="dialog"]');
+    assert.ok([...dialog.querySelectorAll('textarea')].some(node => node.value === 'p1 讲稿' && node.readOnly));
+    assert.equal([...dialog.querySelectorAll('button')].some(node => node.textContent === '保存正文与讲稿'), false);
+    assert.equal(puts().length, 0);
+  });
+}
+
 test('remove chooses the next neighbor for the first page and clears selection for an empty deck', async t => {
   await mount(t, ['p1', 'p2']);
   await act(async () => { state.openPage('p1'); });

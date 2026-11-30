@@ -230,7 +230,14 @@ test('cancel posts to the selected run endpoint', async () => {
 
 test('downloads retain status warnings and content', async () => {
   const status = { missing_pages: ['p2'], stale_pages: ['p1'], input_changed: true };
-  globalThis.fetch = async () => new Response('download', { headers: { 'X-Deck-Status': JSON.stringify(status) } });
+  globalThis.fetch = async (url, options) => {
+    if (url === '/api/export/pptx') {
+      assert.equal(options.headers.Accept, 'application/json');
+      return Response.json({ url: '/api/files/immutable', status });
+    }
+    assert.equal(url, '/api/files/immutable');
+    return new Response('download');
+  };
   const result = await exportDeck('pptx');
   assert.deepEqual(result.status, status);
   assert.equal(await result.blob.text(), 'download');
@@ -522,4 +529,22 @@ test('createVisibilityPoller pauses when document is hidden and polls immediatel
 
   stop();
   assert.equal(listener, null);
+});
+
+test('workspace changes replace higher versions and writes carry the captured identity', async () => {
+  const a = { workspace_id: 'a', version: 20 };
+  for (const version of [1, 20, 30]) {
+    const b = { workspace_id: 'b', version };
+    assert.equal(mergeWorkspace(a, b), b);
+  }
+  const controller = new AbortController();
+  let resolve;
+  globalThis.fetch = (url, options) => {
+    assert.equal(options.headers['X-Deck-Workspace'], 'a');
+    return new Promise(done => { resolve = done; });
+  };
+  const pending = putDeck(20, {}, { workspaceId: 'a', signal: controller.signal });
+  controller.abort();
+  resolve(Response.json({ version: 21 }));
+  await assert.rejects(pending, { name: 'AbortError' });
 });

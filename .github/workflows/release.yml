@@ -129,10 +129,14 @@ jobs:
       - name: Publish GitHub Release assets
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if gh api "repos/$GH_REPO/releases/tags/$TAG" >/dev/null 2>release-error.txt; then
             gh release upload "$TAG" release-assets/* --clobber
-          else
+          elif grep -q 'HTTP 404' release-error.txt; then
             gh release create "$TAG" release-assets/* --title "Deck Master $TAG" --generate-notes
+          else
+            cat release-error.txt >&2
+            exit 1
           fi

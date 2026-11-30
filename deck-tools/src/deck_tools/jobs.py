@@ -16,8 +16,6 @@ from .compiler.native import emit_svg_slide, normalize_notes, notes_records
 from .compiler.svg import parse_svg
 from .readback_core import (
     check_notes_and_count,
-    missing_visible_atoms,
-    slide_text_objects,
 )
 from .render import readback, render_deck, resolve_fonts
 from .sanitize import attach_hint_findings, pptx
@@ -56,49 +54,24 @@ def projection(page):
 
 
 def _readback_mixed(pptx_path: Path, pages: list[dict], parsed_svgs: dict[str, dict]) -> dict:
-    from .native.readback import _omitted_column_label_ids
+    from .native.readback import readback as native_readback
 
-    raw = pptx_path.read_bytes()
-    actual_notes = notes_records(raw)
-    findings = check_notes_and_count(
-        actual_notes,
+    actual_notes = notes_records(pptx_path.read_bytes())
+    findings = check_notes_and_count(actual_notes,
         [(page["id"], page.get("notes", "")) for page in pages],
-        normalize_notes=normalize_notes,
-    )
-    with zipfile.ZipFile(pptx_path) as archive:
-        for index, (page, _note_row) in enumerate(zip(pages, actual_notes), 1):
-            slide_xml = f"ppt/slides/slide{index}.xml"
-            if slide_xml not in archive.namelist():
-                findings.append({"page_id": page["id"], "code": "missing_slide"})
-                continue
-            root = etree.fromstring(archive.read(slide_xml))
-            projected = projection(page)
-            atoms = visible_atoms(projected)
-            is_svg = page["id"] in parsed_svgs
-            if not is_svg:
-                omitted = _omitted_column_label_ids(page)
-                if omitted:
-                    atoms = [atom for atom in atoms if atom["atom_id"] not in omitted]
-            missing = missing_visible_atoms(
-                slide_text_objects(root, merge_same_atom=is_svg),
-                atoms,
-                allow_split_spans=is_svg,
-            )
-            for atom in missing:
-                findings.append(
-                    {
-                        "page_id": page["id"],
-                        "code": "missing_visible_atom",
-                        "atom_id": atom["atom_id"],
-                        "text": atom["text"],
-                    }
-                )
-    return {
-        "status": "fail" if findings else "pass",
-        "findings": findings,
-        "visual_review": "not_evaluated",
-        "desktop_editing": "not_evaluated",
-    }
+        normalize_notes=normalize_notes)
+    svg_pages = [(index, page) for index, page in enumerate(pages, 1) if page["id"] in parsed_svgs]
+    native_pages = [(index, page) for index, page in enumerate(pages, 1) if page["id"] not in parsed_svgs]
+    if svg_pages:
+        report = readback(pptx_path, [parsed_svgs[page["id"]] for _, page in svg_pages],
+            [projection(page) for _, page in svg_pages], slide_indices=[index for index, _ in svg_pages])
+        findings.extend(report["findings"])
+    if native_pages:
+        report = native_readback(pptx_path, [page for _, page in native_pages],
+            slide_indices=[index for index, _ in native_pages])
+        findings.extend(report["findings"])
+    return {"status": "fail" if findings else "pass", "findings": findings,
+        "visual_review": "not_evaluated", "desktop_editing": "not_evaluated"}
 
 
 def _compile_mixed_job(job: dict, *, preview: bool) -> dict:
@@ -106,8 +79,9 @@ def _compile_mixed_job(job: dict, *, preview: bool) -> dict:
         emit_native_slide,
         ensure_svg_content_type_and_notes_order,
         select_blank_layout,
+        template_presentation,
     )
-    from .native.plan import _resolve_native_fonts, read_json
+    from .native.plan import _resolve_native_fonts, read_json, validate_structure
 
     pages = job["pages"]
     canvas = job["canvas"]
@@ -126,6 +100,7 @@ def _compile_mixed_job(job: dict, *, preview: bool) -> dict:
             parsed_svgs[page["id"]] = parsed
         elif "plan" in page:
             native_plans[page["id"]] = read_json(page["plan"])
+            validate_structure(native_plans[page["id"]])
         else:
             raise ValueError(f"页面 {page.get('id')} 既缺少 svg 也缺少 plan")
 
@@ -137,12 +112,11 @@ def _compile_mixed_job(job: dict, *, preview: bool) -> dict:
 
     width_px = canvas["slide_width_in"] * 96
     height_px = canvas["slide_height_in"] * 96
-    pres = Presentation(str(template_path)) if template_path else Presentation()
+    pres = template_presentation(template_path) if template_path else Presentation()
     if not template_path:
         pres.slide_width = round(width_px * 9525)
         pres.slide_height = round(height_px * 9525)
     blank_layout = select_blank_layout(pres)
-    svg_counter = [0]
     warnings: list[dict] = []
 
     for page in pages:
@@ -154,7 +128,6 @@ def _compile_mixed_job(job: dict, *, preview: bool) -> dict:
                 pres,
                 page,
                 native_plans[page_id],
-                svg_counter=svg_counter,
                 warnings=warnings,
                 blank_layout=blank_layout,
             )
@@ -183,6 +156,7 @@ def _compile_mixed_job(job: dict, *, preview: bool) -> dict:
                 with zipfile.ZipFile(candidate, "w", zipfile.ZIP_DEFLATED) as dest:
                     for name, data in files.items():
                         dest.writestr(name, data)
+        report = _readback_mixed(candidate, pages, parsed_svgs)
         hints = []
         cleaned = pptx(
             candidate.read_bytes(),
@@ -192,7 +166,6 @@ def _compile_mixed_job(job: dict, *, preview: bool) -> dict:
         )
         target.write_bytes(cleaned)
 
-    report = _readback_mixed(target, pages, parsed_svgs)
     if warnings:
         report.setdefault("warnings", []).extend(warnings)
     attach_hint_findings(report, hints)

@@ -99,7 +99,7 @@ pub fn asset_add(
     Ok(json!({"version": snapshot.version, "asset": asset}))
 }
 
-pub fn style_theme_set(project: &Path, input: &Path) -> Result<Value> {
+pub(super) fn sanitized_theme(root: &Path, input: &Path) -> Result<(String, Value)> {
     let canonical = input
         .canonicalize()
         .map_err(|_| Error::Input(format!("母版模板文件不存在：{}", input.display())))?;
@@ -110,8 +110,6 @@ pub fn style_theme_set(project: &Path, input: &Path) -> Result<Value> {
     if !is_pptx {
         return Err(Error::Input("母版主题只支持 .pptx 文件".into()));
     }
-    let mut store = Store::open(project)?;
-    let root = store.root.clone();
     let temporary = tempfile::tempdir()?;
     let output_path = temporary.path().join("theme.pptx");
     let info = crate::tools::invoke(
@@ -122,7 +120,13 @@ pub fn style_theme_set(project: &Path, input: &Path) -> Result<Value> {
         }),
     )?;
     let cleaned = std::fs::read(&output_path)?;
-    let file = store::add_file(&root, &cleaned, "pptx")?;
+    let file = store::add_file(root, &cleaned, "pptx")?;
+    Ok((file, info))
+}
+
+pub fn style_theme_set(project: &Path, input: &Path) -> Result<Value> {
+    let mut store = Store::open(project)?;
+    let (file, info) = sanitized_theme(&store.root, input)?;
     let tx = store.transaction()?;
     let mut snapshot = store::current(&tx)?;
     let changed = snapshot.deck.style.theme.as_deref() != Some(file.as_str());

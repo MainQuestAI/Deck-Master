@@ -427,11 +427,17 @@ def test_generator_fixes_slide_width_and_keeps_source_aspect(sample):
     assert table.left == pytest.approx(20 * native.SLIDE_WIDTH_EMU / 1672, abs=2)
 
 
-def test_deck_mode_rejects_mixed_canvas_sizes(sample):
+def test_deck_mode_fits_each_canvas_to_the_target(sample):
     work, page, plan = sample
     other = _with_canvas(page, plan, 1672, 941, 'other')
-    with pytest.raises(ValueError, match='画布尺寸必须一致'):
-        native.generate([page, other], work / 'mixed.pptx', mode='deck')
+    output, _, _ = native.generate([page, other], work / 'mixed.pptx', mode='deck')
+    prs = Presentation(output)
+    assert len(prs.slides) == 2
+    for slide in prs.slides:
+        for shape in slide.shapes:
+            assert shape.left >= 0 and shape.top >= 0
+            assert shape.left + shape.width <= prs.slide_width + 1
+            assert shape.top + shape.height <= prs.slide_height + 1
 
 def test_python_pptx_emitter_writes_clean_ppr_anchor_and_east_asian_fonts(sample):
     work, page, plan = sample
@@ -695,7 +701,7 @@ def test_readback_matches_overlapping_values_inside_separate_text_objects(tmp_pa
 def test_readback_does_not_join_characters_around_a_consumed_span(tmp_path):
     blocks = [{'id': 'gap', 'type': 'paragraph', 'text': '甲乙'}]
     page = {'id': 'p1', 'content': {'title': '中间', 'body_blocks': blocks}, 'notes': '合成讲稿', 'plan': ''}
-    ops = [{'op': 'text', 'text': '甲中间乙', 'bbox': [20, 20, 300, 40], 'size': 24, 'color': '225588'}]
+    ops = [{'op': 'text', 'atom_id': 'atom:p1:title', 'text': '甲中间乙', 'bbox': [20, 20, 300, 40], 'size': 24, 'color': '225588'}]
     page, output = _text_page(tmp_path, [{'id': 'gap', 'type': 'paragraph', 'text': '甲乙'}], ops)
     page['content']['title'] = '中间'
     report = native.readback(output, [page])
@@ -947,6 +953,20 @@ def test_detect_missing_visual_objects_reports_omitted_icon_and_illustration_wit
     assert native.detect_missing_visual_objects(source, rendered, plan_with_objects) == []
 
 
+def test_native_visual_check_ignores_margins_added_by_canvas_fit(tmp_path):
+    from PIL import ImageDraw
+
+    source = tmp_path / "source.png"
+    rendered = tmp_path / "rendered.png"
+    original = Image.new("RGB", (800, 450), "white")
+    ImageDraw.Draw(original).rectangle((70, 100, 180, 250), fill="navy")
+    original.save(source)
+    slide = Image.new("RGB", (800, 600), "green")
+    slide.paste(original, (0, 75))
+    slide.save(rendered)
+    assert native.detect_missing_visual_objects(source, rendered, {"canvas_px": {"w": 800, "h": 450}, "ops": []}) == []
+
+
 @pytest.mark.render
 def test_native_render_emits_missing_visual_object_warning_and_exits_cleanly(tmp_path):
     from PIL import ImageDraw
@@ -1179,3 +1199,119 @@ def test_sanitize_template_strips_slides_comments_author_and_keeps_master_theme(
         assert '旧模板私密讲稿'.encode('utf-8') not in joined
         assert b'secret comment' not in joined
         assert b'Confidential Author' not in joined
+
+@pytest.mark.parametrize('dimensions', [(10, 7.5), (13.333333, 7.5)])
+def test_template_dimensions_and_explicit_background_control_each_native_page(sample, dimensions):
+    work, page, plan = sample
+    from pptx.util import Inches
+    from pptx.dml.color import RGBColor
+    prs = Presentation()
+    prs.slide_width, prs.slide_height = map(Inches, dimensions)
+    prs.slide_master.background.fill.solid()
+    prs.slide_master.background.fill.fore_color.rgb = RGBColor.from_string('113355')
+    template = work / 'theme.pptx'
+    prs.save(template)
+    plan['background'] = 'none'
+    native.write_json(page['plan'], plan)
+    second = _second_page(page, plan)
+    second_plan = native.read_json(second['plan'])
+    second_plan['background'] = '#221144'
+    native.write_json(second['plan'], second_plan)
+    output, _, _ = native.generate([page, second], work / 'fit.pptx', mode='deck',
+        template_path=template, canvas={'slide_width_in': 5, 'slide_height_in': 5})
+    result = Presentation(output)
+    assert (result.slide_width, result.slide_height) == (prs.slide_width, prs.slide_height)
+    scale = min(prs.slide_width / 800, prs.slide_height / 450)
+    shape = result.slides[0].shapes[0]
+    assert shape.left == round((prs.slide_width - 800 * scale) / 2 + 10 * scale)
+    assert shape.top == round((prs.slide_height - 450 * scale) / 2 + 10 * scale)
+    assert result.slides[0]._element.find('p:cSld/p:bg', native.NS) is None
+    assert result.slides[1]._element.find('p:cSld/p:bg/p:bgPr/a:solidFill/a:srgbClr', native.NS).get('val') == '221144'
+
+
+def test_native_uses_requested_canvas_without_a_theme(sample):
+    work, page, _plan = sample
+    result, _, _ = native.generate([page], work / 'portrait.pptx', mode='deck',
+        canvas={'slide_width_in': 7.5, 'slide_height_in': 10})
+    prs = Presentation(result)
+    assert (prs.slide_width, prs.slide_height) == (6858000, 9144000)
+    assert prs.slides[0].shapes[0].top > 2_000_000
+
+
+def test_blank_optional_atoms_can_be_omitted_or_kept(sample):
+    _, page, plan = sample
+    page['content']['subtitle'] = '  '
+    page['content']['body_blocks'].append({'type': 'bullets', 'id': 'empty', 'heading': '', 'items': []})
+    native.validate_plan(plan, page)
+    plan['ops'].append({'op': 'text', 'atom_id': 'atom:p1:subtitle', 'text': '  ', 'bbox': [0, 0, 20, 20]})
+    native.validate_plan(plan, page)
+
+
+@pytest.mark.parametrize('field', ['canvas_px', 'ops', 'bbox', 'invalid_ops'])
+@pytest.mark.parametrize('command', ['validate-plan', 'render', 'assemble', 'build'])
+def test_missing_plan_fields_return_cli_input_error(sample, field, command):
+    work, page, plan = sample
+    if field == 'bbox':
+        del plan['ops'][0]['bbox']
+    elif field == 'invalid_ops':
+        plan['ops'] = None
+    else:
+        del plan[field]
+    native.write_json(page['plan'], plan)
+    job = work / 'validate-job.json'
+    native.write_json(job, {'page': page, 'pages': [page], 'work': str(work), 'output': str(work / 'output'), 'canvas': {'slide_width_in': 10, 'slide_height_in': 7.5}})
+    result = subprocess.run([sys.executable, '-m', 'deck_tools', command, str(job)], capture_output=True, text=True)
+    assert result.returncode == 2, result.stderr
+    assert 'Traceback' not in result.stderr
+
+
+def test_deck_icon_read_rejects_traversal_and_symlink(sample):
+    work, page, plan = sample
+    icons = work / 'icons'
+    icons.mkdir()
+    (work / 'private.svg').write_text('<svg/>')
+    (icons / 'escaped.svg').symlink_to(work / 'private.svg')
+    op = next(op for op in plan['ops'] if op['op'] == 'icon')
+    for icon in ['tabler-outline/../private', 'tabler-outline/escaped']:
+        op['icon_id'] = icon
+        native.write_json(page['plan'], plan)
+        with pytest.raises(ValueError, match='图标'):
+            native.generate([page], work / 'bad-icon.pptx', mode='deck', icons_dir=icons)
+
+
+def test_native_icon_does_not_replace_template_media(sample):
+    work, page, _plan = sample
+    from pptx.opc.package import Part
+    from pptx.opc.packuri import PackURI
+    from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+    original = b'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#113355"/></svg>'
+    prs = Presentation()
+    part = Part(PackURI('/ppt/media/icon-1.svg'), 'image/svg+xml', prs.part.package, original)
+    prs.slide_master.part.relate_to(part, RT.IMAGE)
+    template = work / 'icon-theme.pptx'
+    prs.save(template)
+    output, _, _ = native.generate([page], work / 'icons.pptx', mode='deck', template_path=template)
+    with zipfile.ZipFile(output) as archive:
+        assert b'#113355' in archive.read('ppt/media/icon-1.svg')
+        icons = [name for name in archive.namelist() if name.startswith('ppt/media/icon-')]
+        assert len(icons) == 2
+        assert len(set(icons)) == 2
+
+@pytest.mark.parametrize('count', [0, 1])
+def test_legacy_raw_theme_is_cleaned_on_use_without_modifying_it(sample, count):
+    work, page, _plan = sample
+    template = work / 'legacy-theme.pptx'
+    prs = Presentation()
+    for _ in range(count):
+        prs.slides.add_slide(prs.slide_layouts[6])
+    prs.save(template)
+    with zipfile.ZipFile(template, 'a') as archive:
+        archive.writestr('ppt/tags/tag1.xml', '<tag>private-tag</tag>')
+        archive.writestr('ppt/media/unused.bin', b'private-media')
+    original = template.read_bytes()
+    output, _, _ = native.generate([page], work / 'clean-theme.pptx', mode='deck', template_path=template)
+    assert template.read_bytes() == original
+    assert len(Presentation(output).slides) == 1
+    with zipfile.ZipFile(output) as archive:
+        assert 'ppt/tags/tag1.xml' not in archive.namelist()
+        assert 'ppt/media/unused.bin' not in archive.namelist()

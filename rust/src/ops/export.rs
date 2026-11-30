@@ -1,5 +1,7 @@
 use crate::error::{Error, Result};
-use crate::ops::build::{artifact_status, default_build, stale_image_warnings};
+use crate::ops::build::{
+    artifact_status, deck_build_mode, default_build, page_build_mode, stale_image_warnings,
+};
 use crate::ops::native::{plan_refs, readable_native_plan, with_shared_layout};
 use crate::ops::review::content_review_status;
 use crate::store::{self, Store};
@@ -11,11 +13,13 @@ pub fn export_md(project: &Path) -> Result<String> {
 }
 
 pub fn export_markdown(project: &Path) -> Result<(String, Value)> {
-    let store = Store::open(project)?;
-    let snapshot = store.current()?;
+    let mut store = Store::open(project)?;
+    let tx = store.read_transaction()?;
+    let snapshot = store::current(&tx)?;
     let deck = snapshot.deck;
     let mut status = artifact_status(&deck)?;
-    status["content_review"] = content_review_status(&store.connection, snapshot.version, &deck)?;
+    status["version_id"] = json!(snapshot.version);
+    status["content_review"] = content_review_status(&tx, snapshot.version, &deck)?;
     Ok((crate::export::markdown(&deck), status))
 }
 
@@ -36,26 +40,29 @@ pub fn export_pptx(project: &Path) -> Result<Value> {
     selected["missing_pages"] = status["missing_pages"].clone();
     selected["stale_pages"] = status["stale_pages"].clone();
     selected["stale_images"] = status["stale_images"].clone();
-    let mut plans = Vec::new();
-    for page in &deck.pages {
-        let Some(artifact) = &page.native else {
-            continue;
-        };
-        // The selected PPTX is already built. A missing pack only drops this advisory warning.
-        let Some(plan) = readable_native_plan(&root, &artifact.file) else {
-            continue;
-        };
-        plans.push((page.id.clone(), plan));
-    }
-    selected["warnings"] = with_shared_layout(
-        stale_image_warnings(&status["stale_images"]),
-        &plan_refs(&plans),
-    );
     selected["incomplete_basis_pages"] = status["incomplete_basis_pages"].clone();
     let source_version = selected["version_id"]
         .as_i64()
         .ok_or_else(|| Error::Tool("构建缺少来源版本".into()))?;
     let source = store::load(&tx, source_version)?;
+    let mut plans = Vec::new();
+    for page in &source.pages {
+        if page_build_mode(&source, page) != Some("native") {
+            continue;
+        }
+        let Some(artifact) = &page.native else {
+            continue;
+        };
+        if let Some(plan) = readable_native_plan(&root, &artifact.file) {
+            plans.push((page.id.clone(), plan));
+        }
+    }
+    selected["build_mode"] = json!(deck_build_mode(&source));
+    selected["current_version"] = json!(current.version);
+    selected["warnings"] = with_shared_layout(
+        stale_image_warnings(&artifact_status(&source)?["stale_images"]),
+        &plan_refs(&plans),
+    );
     selected["content_review"] = content_review_status(&tx, source_version, &source)?;
     selected["current_content_review"] = content_review_status(&tx, current.version, &deck)?;
     Ok(selected)

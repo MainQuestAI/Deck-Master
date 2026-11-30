@@ -46,7 +46,7 @@ struct BuildDigestInput<'a, P: Serialize> {
     theme: Option<&'a str>,
 }
 
-fn page_build_mode(deck: &Deck, page: &Page) -> Option<&'static str> {
+pub(super) fn page_build_mode(deck: &Deck, page: &Page) -> Option<&'static str> {
     match (&page.native, &page.svg) {
         (Some(_), None) => Some("native"),
         (None, Some(_)) => Some("svg"),
@@ -66,7 +66,7 @@ fn page_build_mode(deck: &Deck, page: &Page) -> Option<&'static str> {
     }
 }
 
-fn deck_build_mode(deck: &Deck) -> &'static str {
+pub(super) fn deck_build_mode(deck: &Deck) -> &'static str {
     let mut has_native = false;
     let mut has_svg = false;
     for page in &deck.pages {
@@ -292,7 +292,8 @@ pub fn build(project: &Path) -> Result<Value> {
         None => None,
     };
     let output = if mode == "native" {
-        let mut payload = json!({"work": temporary.path(), "pages": pages});
+        let mut payload =
+            json!({"work": temporary.path(), "pages": pages, "canvas": snapshot.deck.style.canvas});
         if let Some(theme) = &theme_path {
             payload["theme"] = json!(theme);
         }
@@ -378,9 +379,12 @@ pub fn build_detail(project: &Path, id: i64) -> Result<Value> {
         pages.push(json!({"page_id":page.id,"title":page.content.title,"source_order":index+1,"pptx_slide":pages.len()+1}));
     }
     let input_changed = digest != build_digest(&current.deck)?;
-    let status = artifact_status(&current.deck)?;
+    let status = artifact_status(&source)?;
     let mut plans = Vec::new();
-    for page in &current.deck.pages {
+    for page in &source.pages {
+        if page_build_mode(&source, page) != Some("native") {
+            continue;
+        }
         let Some(artifact) = &page.native else {
             continue;
         };
@@ -395,7 +399,7 @@ pub fn build_detail(project: &Path, id: i64) -> Result<Value> {
     let content_review = content_review_status(&tx, version_id, &source)?;
     let current_content_review = content_review_status(&tx, current.version, &current.deck)?;
     Ok(
-        json!({"id":id,"version_id":version_id,"created_at":created_at,"pptx_url":file_url(&file),
+        json!({"id":id,"version_id":version_id,"build_mode":deck_build_mode(&source),"created_at":created_at,"pptx_url":file_url(&file),
         "findings":findings,"pages":pages,"build_missing_pages":serde_json::from_str::<Value>(&missing)?,
         "current_version":current.version,"input_changed":input_changed,"readback_available":!imported,
         "readback_matches_current":if imported {Value::Null} else {json!(!input_changed && content_matches)},

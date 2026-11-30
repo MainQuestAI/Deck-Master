@@ -52,9 +52,16 @@ pub fn put_patch(mut value: Value, unwrap_deck: bool) -> Result<Patch> {
     Ok(serde_json::from_value(value)?)
 }
 
-pub fn put(project: &Path, version: i64, patch: Patch) -> Result<Snapshot> {
+pub fn put(project: &Path, version: i64, mut patch: Patch) -> Result<Snapshot> {
     let mut store = Store::open(project)?;
     let root = store.root.clone();
+    if let Some(style) = &mut patch.style
+        && let Some(theme) = style.theme.as_deref()
+        && store.current()?.deck.style.theme.as_deref() != Some(theme)
+    {
+        let path = store::file_path(&root, theme)?;
+        style.theme = Some(super::asset::sanitized_theme(&root, &path)?.0);
+    }
     let tx = store.transaction()?;
     let base = store::load(&tx, version)?;
     let current = store::current(&tx)?;

@@ -119,7 +119,8 @@ pub fn run_crop(
     let name = validate_crop_name(name_raw)?;
     let store = Store::open(project)?;
     let ordinal = native_run_page_ordinal(&store.connection, run_id, page_id, true)?;
-    let snapshot = store.current()?;
+    let snapshot =
+        super::run::start_snapshot(&store.connection, run_id)?.unwrap_or(store.current()?);
     let page = snapshot
         .deck
         .page(page_id)
@@ -187,7 +188,8 @@ pub fn run_validate(project: &Path, run_id: i64, page_id: &str, plan_file: &Path
     let raw = std::fs::read(&canonical_plan)?;
     let _parsed: Value = serde_json::from_slice(&raw)
         .map_err(|e| Error::Input(format!("plan JSON 格式无效：{e}")))?;
-    let snapshot = store.current()?;
+    let snapshot =
+        super::run::start_snapshot(&store.connection, run_id)?.unwrap_or(store.current()?);
     let page = snapshot
         .deck
         .page(page_id)
@@ -263,7 +265,11 @@ fn resolve_native_asset(base_dir: &Path, name: &str) -> Result<(Vec<u8>, &'stati
 
 pub(super) fn native_plan_path(store: &Store, pack: &NativePack, path: &Path) -> Result<()> {
     let mut plan = pack.plan.clone();
-    let assets_dir = path.parent().unwrap_or(Path::new(".")).join("assets");
+    let assets_dir = path
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .join("assets");
     for op in plan["ops"].as_array_mut().into_iter().flatten() {
         if op["op"] == "image" {
             let file = op["file"]
@@ -285,6 +291,7 @@ pub(super) fn native_plan_path(store: &Store, pack: &NativePack, path: &Path) ->
 pub(super) fn native_result(
     store: &Store,
     id: i64,
+    deck: &crate::model::Deck,
     page: &Page,
     source: &Path,
     data: &[u8],
@@ -295,7 +302,10 @@ pub(super) fn native_result(
     let path = temporary.join("plan.json");
     let mut input = serde_json::to_value(page)?;
     input["plan"] = json!(path);
-    let base_dir = source.parent().unwrap_or(Path::new("."));
+    let base_dir = source
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     let mut staged_assets = Vec::new();
     for (index, op) in plan["ops"].as_array().into_iter().flatten().enumerate() {
         if op["op"] == "image" {
@@ -361,13 +371,11 @@ pub(super) fn native_result(
         .prefix("native-")
         .tempdir_in(work)?
         .keep();
-    let output = crate::tools::invoke(
-        "render",
-        &json!({
-            "page": input,
-            "output": directory,
-        }),
-    )?;
+    let mut job = json!({"page": input, "output": directory, "canvas": deck.style.canvas});
+    if let Some(theme) = &deck.style.theme {
+        job["theme"] = json!(store.file(theme)?.canonicalize()?);
+    }
+    let output = crate::tools::invoke("render", &job)?;
     let preview = output["render_png"]
         .as_str()
         .ok_or_else(|| Error::Tool("render 缺少预览路径".into()))?;
