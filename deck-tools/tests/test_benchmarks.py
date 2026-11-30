@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import zipfile
+
+import pytest
+from PIL import Image
 
 from deck_tools.render import NeedsTool, resolve_fonts
 from hostenv import FONT_CANDIDATES
@@ -159,12 +163,25 @@ def test_count_and_value_set_metrics_do_not_claim_object_correspondence(tmp_path
     assert removed_fonts["explicit_value_sets"]["missing_declared_fonts"] == ["Example Font"]
 
 
-def test_visual_observations_count_the_actual_warning_channel(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("svg_available", [True, False])
+def test_visual_observations_count_the_actual_warning_channel(tmp_path: Path, monkeypatch, svg_available) -> None:
     runner = _load_runner()
     assemble = runner.assemble
+    emitter = importlib.import_module("deck_tools.native.generate")
+    png = io.BytesIO()
+    Image.new("RGB", (8, 8), "navy").save(png, format="PNG")
+
+    def rasterize(_svg, _extent):
+        if not svg_available:
+            raise NeedsTool("rsvg-convert unavailable in this fixture")
+        return png.getvalue()
+
+    monkeypatch.setenv("DECK_MASTER_RSVG_CONVERT", str(tmp_path / "missing-rsvg-convert"))
+    monkeypatch.setattr(emitter, "_render_svg_png", rasterize)
     monkeypatch.setattr(runner, "render", lambda job: {"findings": {"warnings": [{"code": "missing_visual_object"}]}})
     monkeypatch.setattr(runner, "assemble", lambda job: assemble({**job, "preview": False}))
     report = runner.run_native_27p_suite(tmp_path, font_override=_host_regular_and_bold_font())
     assert report["object_counts"]["missing_visual_object_findings"] == 27
     assert report["measurement_scope"]["visual_warnings_and_layout"] == "observations_only"
-    assert report["passed"] is True
+    assert report["object_counts"]["svg_png_fallback_warnings"] == (0 if svg_available else 62)
+    assert report["passed"] is svg_available
