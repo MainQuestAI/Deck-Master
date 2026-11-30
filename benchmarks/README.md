@@ -1,8 +1,8 @@
 # Deck Master 可复跑合成基准套件（v2）
 
-本目录提供纯合成、无真实客户数据、无本机绝对路径的可复跑基准与盲评模板，用于持续验证 Deck Master 2.0 的内容质量边界与 27 页级 native PPTX 还原质量。
+本目录提供纯合成、无真实客户数据、无本机绝对路径的可复跑基准与盲评模板，用于持续验证 Deck Master 2.0 的内容质量边界与 27 页级 native PPTX 的数量、声明属性集合与回读行为。
 
-> 自动指标与工程基准只证明工具链与模型输出行为，不能替代真实 Host 会话、人工专业审阅或目标桌面软件（PowerPoint / WPS）实机编辑验收。
+> 自动指标与工程基准只证明工具链与模型输出行为，不能替代真实 Host 会话、人工专业审阅或目标桌面软件（本轮为 LibreOffice）实机编辑验收。
 
 ## 目录结构
 
@@ -33,10 +33,14 @@
 ## 采集的客观指标
 
 - **内容夹具完整性**：核验 `content-f1..f3` 下 `brief.md` 与 `material.md` 的 SHA-256 与 `case.json` 中 `frozen_input_sha256` 一致，且无本机绝对路径泄露。
-- **原图对象与图标保留率**：统计 27 页计划的 Tabler SVG 图标、局部裁图（面积均 ≤ 40% 画布）、原生表格及可见文字 atom 在清洗后 PPTX XML 中的实际留存率，并记录 `svg_png_fallback`（红叉占位）与视觉漏对象发现数（完整模式）。
+- **对象数量与文本覆盖**：`object_counts` 比较计划与清洗后 PPTX 中 SVG 图标、普通图片及表格的总数，记录回读缺失 atom 数；数量比不证明对象身份或属性对应正确。`svg_png_fallback` 表示 SVG 的 PNG 伴随图栅格化失败，不是红叉计数。
 - **回读发现数**：记录 `deck_tools.native.assemble` 的回读 `status`、`findings` 与 `warnings` 分布。
-- **颜色与字体零静默替换**：直接解析 27 页 `ppt/slides/slide*.xml` 中的 `a:srgbClr/@val` 与 `a:latin`/`a:ea`/`a:cs` `@typeface`，核验零未声明颜色或静默字体替换（如误回退 `Calibri`/`Arial`）。
+- **显式颜色与字体集合**：`explicit_value_sets` 记录 XML 中出现的颜色、字体、集合外值和显式字体是否存在。它不检查逐对象颜色与字体；交换两个对象的颜色仍可能通过。删除全部显式字体会使 `has_explicit_fonts=false`，工程基准失败。
 - **单页与整稿耗时**：分别输出单页校验、单页渲染（完整模式）及 27 页整稿组装耗时（ms）。
+
+指标输出为 `deck.benchmark.report.v2`；旧的 `retention`、`fidelity` 和 `zero_silent_substitution` 字段已移除，避免把数量或集合检查解释为逐对象保真。
+
+合成参考图只绘制形状与裁图片段，没有绘制 text/icon；视觉差分会屏蔽整个 table bbox。页眉变化由脚本主动生成。因此 `missing_visual_object=0` 不证明原图图标完整，`shared_layout=0` 不证明真实 Host 会自然产出整稿变化。这两项保留为观察值，不参与工程 `passed` 判断；视觉告警从工具实际返回的 `warnings` 中计数。报告的 `measurement_scope` 同步记录这些边界。重复图标、颜色互换等反例用于验证这组指标的解释范围。
 
 ## 数据与提交边界
 
