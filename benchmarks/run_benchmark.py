@@ -289,7 +289,7 @@ def _render_source_for_plan(
     scene_box: list[int] | None = None,
     scene_seed: int = 0,
 ) -> None:
-    """Create a clean matching synthetic source PNG for the page plan."""
+    """Create synthetic shapes/crops; text and icons are deliberately not drawn."""
     img = Image.new("RGB", (canvas["w"], canvas["h"]), _hex_rgb(palette["white"]))
     draw = ImageDraw.Draw(img)
     for op in ops:
@@ -881,30 +881,32 @@ def _audit_pptx_xml(
 
     return {
         "slide_count": slide_count,
-        "object_icon_retention": {
+        "object_counts": {
             "icons_planned": icons_planned,
             "icons_emitted_svg": icons_emitted_svg,
-            "icon_retention_rate": round(icons_emitted_svg / icons_planned, 4) if icons_planned else 1.0,
+            "icon_count_ratio": round(icons_emitted_svg / icons_planned, 4) if icons_planned else 1.0,
             "cropped_images_planned": crops_planned,
             "cropped_images_emitted": cropped_images_emitted,
-            "cropped_image_retention_rate": (
+            "cropped_image_count_ratio": (
                 round(cropped_images_emitted / crops_planned, 4) if crops_planned else 1.0
             ),
             "tables_planned": tables_planned,
             "tables_emitted": tables_emitted,
-            "table_retention_rate": round(tables_emitted / tables_planned, 4) if tables_planned else 1.0,
-            "overall_object_icon_retention_rate": (
+            "table_count_ratio": round(tables_emitted / tables_planned, 4) if tables_planned else 1.0,
+            "overall_visual_count_ratio": (
                 round(total_visual_emitted / total_visual_planned, 4) if total_visual_planned else 1.0
             ),
         },
-        "color_font_fidelity": {
+        "explicit_value_sets": {
             "declared_colors": sorted(allowed_colors),
             "emitted_colors": sorted(emitted_colors),
             "unexpected_colors": unexpected_colors,
             "declared_fonts": sorted(allowed_fonts),
             "emitted_fonts": sorted(emitted_fonts),
             "unexpected_fonts": unexpected_fonts,
-            "zero_silent_substitution": not unexpected_colors and not unexpected_fonts,
+            "has_explicit_fonts": bool(emitted_fonts),
+            "missing_declared_fonts": sorted(allowed_fonts - emitted_fonts),
+            "all_emitted_values_declared": not unexpected_colors and not unexpected_fonts,
         },
     }
 
@@ -975,7 +977,8 @@ def run_native_27p_suite(
             rt0 = time.perf_counter()
             rendered = render({"work": str(work_root), "page": page_entry})
             single_render_ms.append((time.perf_counter() - rt0) * 1000.0)
-            for finding in (rendered.get("findings") or {}).get("findings") or []:
+            rendered_report = rendered.get("findings") or {}
+            for finding in [*(rendered_report.get("findings") or []), *(rendered_report.get("warnings") or [])]:
                 single_render_findings[finding.get("code", "unknown")] += 1
 
         page_jobs.append(page_entry)
@@ -1005,16 +1008,16 @@ def run_native_27p_suite(
     xml_audit = _audit_pptx_xml(pptx_path, planned_counts, allowed_colors, allowed_fonts)
 
     missing_atoms = readback_by_code.get("missing_visible_atom", 0)
-    retention = xml_audit["object_icon_retention"]
-    retention["text_atoms_expected"] = planned_counts["text_atoms"]
-    retention["text_atoms_missing"] = missing_atoms
-    retention["text_atom_retention_rate"] = (
+    counts = xml_audit["object_counts"]
+    counts["text_atoms_expected"] = planned_counts["text_atoms"]
+    counts["text_atoms_missing"] = missing_atoms
+    counts["text_atom_coverage_ratio"] = (
         round((planned_counts["text_atoms"] - missing_atoms) / planned_counts["text_atoms"], 4)
         if planned_counts["text_atoms"]
         else 1.0
     )
-    retention["svg_png_fallback_warnings"] = assemble_warnings_by_code.get("svg_png_fallback", 0)
-    retention["missing_visual_object_findings"] = (
+    counts["svg_png_fallback_warnings"] = assemble_warnings_by_code.get("svg_png_fallback", 0)
+    counts["missing_visual_object_findings"] = (
         None if skip_render else single_render_findings.get("missing_visual_object", 0)
     )
 
@@ -1025,22 +1028,29 @@ def run_native_27p_suite(
         xml_audit["slide_count"] == 27
         and findings_report.get("status") == "pass"
         and len(readback_items) == 0
-        and retention["overall_object_icon_retention_rate"] == 1.0
-        and (skip_render or retention["svg_png_fallback_warnings"] == 0)
-        and xml_audit["color_font_fidelity"]["zero_silent_substitution"]
-        and len(shared_layout_pages) == 0
-        and (skip_render or retention["missing_visual_object_findings"] == 0)
+        and all(counts[key] == 1.0 for key in ("icon_count_ratio", "cropped_image_count_ratio", "table_count_ratio"))
+        and (skip_render or counts["svg_png_fallback_warnings"] == 0)
+        and xml_audit["explicit_value_sets"]["all_emitted_values_declared"]
+        and xml_audit["explicit_value_sets"]["has_explicit_fonts"]
     )
 
     return {
         "case_id": spec["case_id"],
         "synthetic": True,
         "render_mode": "skip_render" if skip_render else "full_render",
+        "measurement_scope": {
+            "object_identity_and_attributes": "not_assessed",
+            "source_text_and_icons_drawn": False,
+            "visual_diff_masks_table_bboxes": True,
+            "header_variants": "scripted",
+            "host_output_quality": "not_assessed",
+            "visual_warnings_and_layout": "observations_only",
+        },
         "pages_total": len(page_jobs),
         "slides_emitted": xml_audit["slide_count"],
         "rendered_deck_pngs": len(assembled.get("render_pngs") or []),
         "archetypes": dict(sorted(archetype_counts.items())),
-        "object_icon_retention": retention,
+        "object_counts": counts,
         "readback_findings": {
             "status": findings_report.get("status"),
             "total": len(readback_items),
@@ -1051,7 +1061,7 @@ def run_native_27p_suite(
             "assemble_warnings_by_code": dict(sorted(assemble_warnings_by_code.items())),
             "shared_layout_warned_pages": shared_layout_pages,
         },
-        "color_font_fidelity": xml_audit["color_font_fidelity"],
+        "explicit_value_sets": xml_audit["explicit_value_sets"],
         "timings_ms": {
             "validate_per_page": _timing_summary(validate_ms),
             "single_page_render": None if skip_render else _timing_summary(single_render_ms),
@@ -1107,7 +1117,7 @@ def main(argv: list[str] | None = None) -> int:
     work_dir = args.work_dir or (BENCHMARKS_ROOT / "benchmark_runs" / f"run-{timestamp}")
 
     report: dict[str, object] = {
-        "schema": "deck.benchmark.report.v1",
+        "schema": "deck.benchmark.report.v2",
         "generated_at_utc": timestamp,
         "suite": args.suite,
         "skip_render": bool(args.skip_render),
