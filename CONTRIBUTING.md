@@ -70,10 +70,22 @@ do not commit customer originals.
 
 ## Development entry points
 
-Install the file tools with `uv venv --python 3.12 --seed .venv` and
-`.venv/bin/python -m pip install -e "./deck-tools[dev]"`. Build the frontend
-before running Cargo. Test commands are in [AGENTS.md](AGENTS.md#3-环境与命令);
-installation and upgrades use `scripts/install.sh`.
+Install the file tools and local CLI in a dedicated worktree environment (do not share a `.venv` across checkouts):
+
+```bash
+uv venv --python 3.12 --seed .venv
+.venv/bin/python -m pip install -e "./deck-tools[dev]"
+(cd frontend && npm ci && npm run build)
+cargo install --path rust --root "$PWD/.dev-prefix"
+export PATH="$PWD/.dev-prefix/bin:$PATH"
+export DECK_TOOLS_PYTHON="$PWD/.venv/bin/python"
+mkdir -p ~/.codex/skills
+for role in deck-master deck-content deck-design deck-review; do
+  ln -s "$PWD/deck-skill/$role" "$HOME/.codex/skills/$role"
+done
+```
+
+For standard user installations and upgrades, use `scripts/install.sh` (which installs into `~/.local` and links the four role directories into `~/.codex/skills` by default, supports `--prefix` and `--skills-root`, refuses to overwrite unmanaged paths with exit code 2, and runs `deck doctor` at the end). Full verification commands live in [AGENTS.md](AGENTS.md#3-环境与命令).
 
 ## Retired container entry point
 

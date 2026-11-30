@@ -609,13 +609,17 @@ fn svg_task_requires_opened_original_comparison_beyond_text_and_findings() {
         "不能代替对照原图",
         "未比对对象与关系",
         "重建未完成",
-        "visual_review",
-        "desktop_editing",
-        "not_evaluated",
+        "视觉复核",
+        "桌面编辑",
+        "未执行",
         "不改成自动通过",
     ] {
         assert!(acceptance.contains(check), "comparison omits {check}");
     }
+    assert!(
+        !acceptance.contains("not_evaluated"),
+        "SVG task prompt should not leak legacy internal enum name"
+    );
 }
 
 #[test]
