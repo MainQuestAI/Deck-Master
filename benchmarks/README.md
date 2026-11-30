@@ -23,7 +23,7 @@
 # 完整模式（含真实 soffice + pdftoppm + rsvg-convert 渲染与视觉漏对象检测）
 .venv/bin/python benchmarks/run_benchmark.py --out benchmarks/results/latest.json
 
-# 快速模式（跳过 soffice 渲染，仍执行全量 plan 校验、27 页 python-pptx 组装、清洗、回读与 XML 审计）
+# 快速模式（跳过 soffice 渲染，仍执行全量 plan 校验、27 页 python-pptx 组装、清洗、回读与 XML 审计；无 Noto CJK 环境可显式传 --font 指定本机已安装字体）
 .venv/bin/python benchmarks/run_benchmark.py --skip-render --out benchmarks/results/quick.json
 
 # 仅核验内容夹具冻结 SHA
