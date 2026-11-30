@@ -70,24 +70,8 @@ complete.
 - Do not commit raw source documents, customer excerpts, caches, generated
   benchmark runs, or generated benchmark reports.
 
-## Real Metadata Cases
+## Retained Synthetic Fixture
 
-This repository includes three sanitized real-case metadata entries:
-
-- `real_retail_growth`
-- `real_manufacturing_geo`
-- `real_healthcare_enablement`
-
-Their raw source material is expected under a local private path such as
-`~/deck-master-local-benchmarks/<case_id>/`. These paths are references only;
-the referenced files are not part of the repository.
-
-For real metadata cases, `benchmark-run` fails before creating a run when the
-local private inputs are unavailable:
-
-- missing or unwritable `workspace`
-- missing `inputs.context_pack`
-- missing `source_material.local_source_paths[]` directory
-
-The error message names the missing path so the local private benchmark bundle
-can be fixed without inspecting the generated run directory.
+Historical `real_*` metadata stubs referencing local home-directory paths have
+been removed from the repository. Only the synthetic `retail_fixture` metadata
+remains here until the repeatable v2 synthetic quality benchmark suite is added.

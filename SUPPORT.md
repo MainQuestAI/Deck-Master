@@ -1,7 +1,7 @@
 # Support / 使用帮助
 
-先阅读 [安装与首次运行](docs/getting-started.md)、[Agent 任务索引](docs/agent-task-index.md)
-和 [故障恢复](docs/agent-recovery-playbook.md)。遇到问题先在
+先阅读 [安装与首次运行](docs/getting-started.md)、[文档导航](docs/README.md)
+和 [v2 架构与实现合同](docs/specs/rust-rebuild/README.md)。遇到问题先在
 [已有 Issues](https://github.com/MainQuestAI/Deck-Master/issues) 搜索 open / closed 记录；
 重复问题补充脱敏版本、复现差异即可。
 
