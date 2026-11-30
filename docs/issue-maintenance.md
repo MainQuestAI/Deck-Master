@@ -80,54 +80,10 @@ AI 不默认回复、关闭、合并或发布；维护者保留产品方向、�
 - [ ] 私密漏洞报告状态仍待核实。由有权限的维护者查看仓库 Security 设置和报告入口；
   若未启用，明确批准后再启用或提供经验证的私密联系人，然后更新 SECURITY。
   在此之前不得宣传私密报告可用，不得邀请用户公开漏洞细节。
-- [ ] 按实际发布流程维护 CHANGELOG / Release 关联。本 PR 不合并、不打 tag、不发布。
+- [ ] 按实际发布流程维护 CHANGELOG / Release 关联。
 
-## 2026-10-20 实施核查
+## 规则参考
 
-基线 `main` = `09f0213d07fc718dc4d41a52bb69c4595fcb1ac8`。
-仓库 Issues 开启，Discussions 关闭。只读 REST issues 集合两页共 127 条，全部是 PR，
-排除 `pull_request` 后真实 Issue 总数为 0（open 0 / closed 0）。仓库
-`open_issues_count=3` 包含 PR，不能当作待分流 Issue 数量。
-
-现有两份 Markdown 模板已替换，未并存重复入口；此前的 legacy backend 和
-agent-doctor 示例已去除。PR127 同样修改 README，本 PR 仅追加 Project Docs 中两条
-导航，不覆盖其版本/能力说明，也不改 runtime、Skills、WebUI 或发布版本。
-
-直接 `gh` REST / GraphQL 读取返回 Forbidden；GitHub connector 成功读取仓库元数据、
-Issue 集合与 PR127 文件清单。connector 拒绝 labels、milestones 和
-private-vulnerability-reporting 路径（不在允许读取的 endpoint 集合内）。这些三项
-**未知，不代表未配置**；在线标签存在性不能宣称通过。没有执行任何设置变更。
-SUPPORT 是本 PR 新增文件，其 main 链接须合并后再做线上可达确认；SECURITY 已存在。
-
-## 脱敏虚拟演练（不是实际运行或真实 Issue）
-
-以下均为人工构造的表单填答与预期分流，不创建公开测试反馈：
-
-| 表单 | 最小填答 | 维护者下一步 |
-| --- | --- | --- |
-| Bug | 版本 1.0.0 / Linux / Python 3.12 / Host 与模型不适用；两页虚构材料；review 导出报错 E-demo，期望生成文件；1/2 次出现，升级历史未知 | 核实错误与步骤；不能复现时 needs-info，只请求有关摘录；确认后 bug + confirmed |
-| Content | 1.0.0 / Codex，模型未知（会话未显示），设置默认但不可验证；输入“销量与投放同时变化，因果未知”；P2 输出“投放导致增长”，期望保留限定；1/3 次，旧版未知 | quality；复现并保存前后稿，检查论证与专业标准，不把单次改好当作用户认可 |
-| Feature | 逐页比较候选耗时；希望一次选两页对比；人工切换为替代；验收是两页可分别查看前后；不要求自动采纳，版本不适用 | enhancement；确认用户问题，评估方向与成本，不自动加 milestone |
-| Docs | getting-started 的安装章节 / 1.0.0；不理解应该选择哪个 wheel；希望给出选择说明；建议字段可空 | documentation；核对发布包与说明，若成立 confirmed，提交小文档 PR |
-
-采用者端到端示范：先查安装指南和重复 Issue → 选择 Content → 按上述虚构输入填
-版本/Host/未知模型原因、P2 前后期望与复现频率 → 提交真实反馈（仅用户自己操作）
-→ 在原线程补充脱敏信息 → 有实际发布版本链接后按指南升级并复验，报告仍有的差异。
-
-维护者端到端示范：阅读该反馈并查重复 → 确认来源只支持相关性 → quality + confirmed，
-按影响决定优先级 → 选入某个实际版本时才设 milestone → 分派独立分支修复 → PR
-关联真实 Issue、保存前后稿及专业判断 → 通过相关验证后审阅；完整修复合入默认分支
-自动关闭并标明尚未发布 → 实际发布时补真实 tag、Issue/PR 链接 → 记录用户复验结果。
-所有编号、版本选择和发布动作依真实事实填写，以上演练不表示已执行。
-
-规则来源：[GitHub Issue form syntax](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms)
-与 [Issue/PR linking](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)。
-
-本次本地验证：PyYAML 6.0.3 解析四份表单和 config，检查所使用的 GitHub form
-schema 子集（顶层键、输入类型、唯一 ID、布尔必填、标签映射），8 个标签名称和
-颜色/描述格式通过；44 个相对文档链接目标存在，README 两条导航通过；旧 Markdown
-模板无重复，输入字段无 shell render。四个虚拟用例可支持上述人工分流。
-`git diff --check` 与 `.venv/bin/python -m ruff check src/deck_master tests/rebuild`
-通过。系统 Python 未安装 Ruff，因此使用仓库既有 venv 成功验证。未新增依赖或
-修改 workflow 权限；未运行产品功能测试（本变更不涉及产品代码），既有 CI 独立报告。
-这不是 GitHub 线上表单渲染验收；上线后仍需按检查清单打开表单验证，不能提交垃圾 Issue。
+- [GitHub Issue form syntax](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/syntax-for-issue-forms)
+- [Issue/PR linking](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)
+- 本地开发与验证命令统一见 [AGENTS.md](../AGENTS.md#3-环境与命令)。

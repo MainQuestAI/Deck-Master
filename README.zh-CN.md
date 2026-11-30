@@ -14,9 +14,9 @@ Deck Master 是面向商业方案创作与表达的 AI 原生工作台，帮助�
 - **以理解组织内容。** 有解释力的业务框架连接需求、能力与场景，并贯穿整套方案和讲述过程。
 - **让视觉承担说明。** 文字、图形与实例共同呈现关系、过程和取舍，文件形式与制作工具服务于表达目的。
 
-这些原则指导产品发展。当前工作台通过 `deck` 命令和本机 Web UI 连接内容策划、可编辑 SVG/PPT 制作、审查与修改。现阶段的实现范围见[能力边界](#能力边界)。
+这些原则指导产品发展。当前工作台通过 `deck` 命令和本机 Web UI 连接内容策划、可编辑 native/SVG PPTX 制作、审查与修改。现阶段的实现范围见[能力边界](#能力边界)，2.0 演进计划见[路线图](ROADMAP.md)。
 
-**版本：** `1.1.4`（Rust 命令 `deck`、Python 生产工具包 `deck-tools`、WebUI）。源码版本、构建产物、当前安装和公开 GitHub Release 分别记录。使用前请阅读[安装与首次运行指南](docs/getting-started.md)。本版改动与已知限制见[1.1.4 发版说明](docs/releases/1.1.4.md)。**许可证：** Apache-2.0。
+**最新已发布版本：** `1.1.4`（`2.0` 正在 `main` 推进）。源码版本、构建产物、当前安装和公开 GitHub Release 分别记录。使用前请阅读[安装与首次运行指南](docs/getting-started.md)。本版改动与已知限制见[1.1.4 发版说明](docs/releases/1.1.4.md)与[路线图](ROADMAP.md)。**许可证：** Apache-2.0。
 
 现行作者路径是 `rust/` 核心、`deck-tools/` 生产工具、`frontend/` 中由 `deck serve` 提供的 WebUI，以及 `deck-skill/` 中的 Codex Skill。从普通材料目录即可开始，无须 PPT Master 后端或页面库。旧 Python 工作台与官方导出器已移出仓库。
 
@@ -97,17 +97,18 @@ export PATH="$PWD/.dev-prefix/bin:$PATH"
 `deck serve <project>` 为该项目启动本机界面，打印回环地址，并提供嵌入的 WebUI。
 Host 或 Origin 不是本次进程的本机地址时一律拒绝。不设登录或会话。
 
-界面提供总览与画廊（原图、编译预览、过期标记）、正文与讲稿编辑、待处理意见、
-run 状态与停止、候选比较与手动采用、构建与 Markdown/PPTX 下载、版本恢复。
-浏览器不启动生图或 SVG 任务；Host 在 CLI 上使用 `deck run`。一次 `deck serve`
-只服务一个项目，没有项目列表。
+界面提供总览与画廊（原图、native/SVG 预览、过期标记）、意图／论证／正文与讲稿编辑、
+字段级冲突对照、待处理意见与单页 Host 交接、run 状态与停止、同页候选比对与手动采用
+（native 采用附对照结论）、构建与 Markdown/PPTX 下载（构建来源审阅与当前审阅分列）
+以及版本恢复。浏览器不启动生图、native 或 SVG 任务；Host 在 CLI 上使用 `deck run`。
+一次 `deck serve` 只服务一个项目，没有项目列表。
 
 请保管打印出的地址。服务只绑定 `127.0.0.1`。
 
 ## 能力边界
 
-1. 生成的 PPTX 含可编辑的形状和文本。带 `data-native-table="true"`、完整直线网格与归属绑定的支持表格可成为原生 PPT Table；普通绘制表格仍是形状和文字。图表不保证成为 Office 原生数据图表。
-2. 不完整作品可以保存、导出 Markdown 并构建。缺 SVG 或 SVG 已过期的页列在下载旁，不拦截导出。
+1. 生成的 PPTX 使用纯 Python `python-pptx` 原生渲染（无 Node.js 运行时依赖），支持按页混合 native 与 SVG 构建，并可通过 `deck style theme set` 套用企业 `.pptx` 母版主题。图表不保证成为 Office 原生数据图表。
+2. 不完整作品可以保存、导出 Markdown 并构建。缺页或依据已变的页列在下载旁，不拦截导出。
 3. 取消后的结果、以及依据已变的结果只保存、不自动采用。同一 run 页的后续结果作为显式候选。
 4. 渲染器与字体缺口以退出码 3（`needs_tool`）报告实际原因。
 5. 意见绑定添加时的版本。界面写入人工意见；CLI 的 `self_check` 只表示当前 Host 自检。
@@ -120,17 +121,19 @@ run 状态与停止、候选比较与手动采用、构建与 Markdown/PPTX 下�
 deck doctor --fonts 'Source Han Sans SC'
 ```
 
-检查 deck-tools 解释器、`soffice`、`pdftoppm`、`fc-match` 和指定字体。缺工具时保留实际原因，不回退到测试 fixture。
+检查 deck-tools 解释器、`rsvg-convert`、`soffice`、`pdftoppm`、`fc-match` 和指定字体。缺工具时保留实际原因，不回退到测试 fixture。
 
 ## 项目文档
 
-从[文档导航](docs/README.md)查找使用指南、继承工程规格与带日期的证据。历史报告不能证明当前源码线已通过，详见[归档索引](docs/archive/README.md)。
+从[文档导航](docs/README.md)与[路线图](ROADMAP.md)查看使用说明与演进主线。
 
 - [安装、首次运行、Host 要求与已知限制](docs/getting-started.md)
 - [1.1.4 发版说明](docs/releases/1.1.4.md)
-- [Rust 重写开发稿（现行架构）](docs/specs/rust-rebuild/README.md)
+- [v2 架构与实现合同](docs/specs/rust-rebuild/README.md)
+- [路线图](ROADMAP.md)
 - [核心理念：从业务判断到商业表达](docs/product-philosophy.md)
-- [下一轮商业表达能力：总方案与开发卡](docs/specs/deck-master-business-expression-20261029/README.md)
+- [Web UI 设计与交互基线](DESIGN.md)
+- [Host 最小执行协议](docs/host-contract.md)
 - [Agent 入口](AGENTS.md)
 - [deck-master](deck-skill/deck-master/SKILL.md)、[deck-content](deck-skill/deck-content/SKILL.md)、[deck-design](deck-skill/deck-design/SKILL.md)、[deck-review](deck-skill/deck-review/SKILL.md)
 - [支持与反馈](SUPPORT.md)
