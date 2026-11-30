@@ -607,3 +607,26 @@ def test_prebuilt_bundle_without_requirements_lock_fails(tmp_path: Path) -> None
     assert "requirements.lock" in result.stderr
     assert "--no-deps" in result.stderr
     assert not (prefix / "share/deck/current").exists()
+
+
+@pytest.mark.parametrize("kind", ["multi", "raw", "missing", "duplicate"])
+def test_prebuilt_checksum_selects_the_exact_archive(tmp_path, kind):
+    archive, checksum = _make_prebuilt_bundle(tmp_path)
+    original = checksum.read_text()
+    digest = original.split()[0]
+    checksum.write_text({
+        "multi": "0" * 64 + "  other-platform.tar.gz\n" + original,
+        "raw": digest + "\n",
+        "missing": "0" * 64 + "  other-platform.tar.gz\n",
+        "duplicate": original + original,
+    }[kind])
+    prefix = tmp_path / "prefix"
+    result = _run(["--archive", str(archive), "--sha256", str(checksum),
+        "--prefix", str(prefix), "--skills-root", str(tmp_path / "roles")],
+        env={"PATH": _prebuilt_path(tmp_path)}, from_source=False)
+    if kind in ("missing", "duplicate"):
+        assert result.returncode != 0
+        assert not (prefix / "share/deck/current").exists()
+    else:
+        assert result.returncode == 0, result.stderr
+        _assert_roles(tmp_path / "roles")
