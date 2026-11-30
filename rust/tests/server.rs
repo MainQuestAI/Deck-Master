@@ -2535,6 +2535,9 @@ fn workspace_previews_follow_the_selected_artifact_after_either_adoption_order()
         let view = ops::workspace(temp.path()).unwrap();
         assert_eq!(view["artifact_status"]["page_modes"]["p1"], "native");
         assert_eq!(view["deck"]["pages"][0]["preview"], native_png);
+        let read = ops::get(temp.path(), None).unwrap();
+        assert_eq!(read["deck"]["pages"][0]["preview"], native_png);
+        assert!(read["deck"]["pages"][0].get("svg_preview").is_none());
     }
     // The native pack is stale, but the new SVG is current; a previously shared PNG cannot win.
     snapshot.deck.pages[0].content.title = "Updated".into();
@@ -2552,4 +2555,8 @@ fn workspace_previews_follow_the_selected_artifact_after_either_adoption_order()
     assert_eq!(view["artifact_status"]["page_modes"]["p1"], "svg");
     assert_eq!(view["deck"]["pages"][0]["preview"], svg_png);
     assert_eq!(view["deck"]["pages"][0]["svg_preview"], svg_png);
+    assert_eq!(
+        ops::get(temp.path(), Some(&["p1".into()])).unwrap()["deck"]["pages"][0]["preview"],
+        svg_png
+    );
 }

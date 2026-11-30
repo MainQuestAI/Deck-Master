@@ -28,9 +28,17 @@ pub fn new(project: &Path, title: String) -> Result<Snapshot> {
 }
 
 pub fn get(project: &Path, pages: Option<&[String]>) -> Result<Value> {
-    let store = Store::open(project)?;
-    let snapshot = store.current()?;
-    snapshot_value(&snapshot, pages)
+    let mut store = Store::open(project)?;
+    let root = store.root.clone();
+    let tx = store.read_transaction()?;
+    let snapshot = store::current(&tx)?;
+    let mut value = snapshot_value(&snapshot, pages)?;
+    resolve_previews(&tx, &root, &snapshot.deck, &mut value)?;
+    // Keep the CLI page shape compatible with get/edit/put round trips.
+    for page in value["deck"]["pages"].as_array_mut().into_iter().flatten() {
+        page.as_object_mut().map(|page| page.remove("svg_preview"));
+    }
+    Ok(value)
 }
 
 pub fn version_get(project: &Path, version: i64) -> Result<Snapshot> {

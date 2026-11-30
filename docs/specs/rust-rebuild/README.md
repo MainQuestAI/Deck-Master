@@ -82,7 +82,7 @@ Rust 仅通过子进程数组参数调用 `deck_tools`，不嵌入 Python。方�
 
 - **原生与混合构建**：`deck build` 使用纯 Python `python-pptx` 原生生成（无 Node.js 依赖），按每页优先已采用 `native`、否则已采用 `svg`，只有 SVG 依据仍匹配且 native 已过期时选择 SVG 的规则支持纯 native、纯 SVG 及混合模式（`build_mode: native|svg|mixed|empty` 与 `page_modes`）；SVG 图标经 `rsvg-convert` 渲染 PNG 备用图；缺少工具或备用图渲染失败时保留 SVG 并返回 `svg_png_fallback` 警告。单页预览与整套输出使用同一目标物理画布；有母版按其真实宽高，无母版按 `style.canvas`，独立工具未传目标时才沿用首页比例。每页取 `min(slide_w/canvas_w, slide_h/canvas_h)` 等比居中。各页像素尺寸无需相同。无参建页时报错不写 `builds`；`missing_pages`、`stale_pages`、`stale_images` 及 `warnings`（`stale_image`、`shared_layout`）只提示不阻断。
 - **企业母版主题**：`deck style theme set <template.pptx>` 清洗模板（仅保留母版、版式、主题，剥离模板示例页与元数据）并存入项目，`build` 时优先应用；`put` 写入新主题引用也执行同一清洗；构建和预览在临时副本清洗历史主题，不原地修改旧附件。`style theme clear` 使用作品 `style.canvas` 的空白母版。native 的 `background: "none"` 不写页面底色，透出母版；RGB 值显式铺底。模板已有媒体名保留，新图标使用未占用部件名。
-- **回读与预览**：混合构建在导出清洗前，对 SVG 页复用纯 SVG 的文字可见性、atom、表格归属、节点关系和越界检查；native 页沿用 native 回读。WebUI 的预览随实际选用的产物解析，native 取包内 `render_png`，SVG 按文件与依据匹配已存预览；缺少对应预览时不借用另一种产物的图片，也不在读取时渲染。`shared_layout` 只计算构建来源版本中实际参建的 native 页。
+- **回读与预览**：混合构建在导出清洗前，对 SVG 页复用纯 SVG 的文字可见性、atom、表格归属、节点关系和越界检查；native 页沿用 native 回读。WebUI 与 `get` 的预览随实际选用的产物解析，native 取包内 `render_png`，SVG 按文件与依据匹配已存预览；缺少对应预览时不借用另一种产物的图片，也不在读取时渲染。`shared_layout` 只计算构建来源版本中实际参建的 native 页。
 - **导出与出稿审稿**：`export pptx` 优先匹配当前 `build_digest` 的最新构建，否则回退最近历史成品并标 `input_changed`。`review add --method` 必填（`self_check/other_model/human`）；`--record content_review` 记录六项结论及当前版本与框架快照。PPTX 的 `content_review` 对应构建来源版本，`current_content_review` 单独描述当前稿。
 
 ### 4.4 `deck-tools` 与本地自包含安装
