@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import subprocess
 
 from deck_tools.render import NeedsTool, resolve_fonts
@@ -104,7 +105,10 @@ def test_native_27p_benchmark_skip_render_passes_xml_and_readback_audit(tmp_path
     assert retention["tables_planned"] == 6
     assert retention["table_retention_rate"] == 1.0
     assert retention["text_atom_retention_rate"] == 1.0
-    assert retention["svg_png_fallback_warnings"] == 0
+    if shutil.which("rsvg-convert"):
+        assert retention["svg_png_fallback_warnings"] == 0
+    else:
+        assert retention["svg_png_fallback_warnings"] == retention["icons_planned"]
     assert retention["overall_object_icon_retention_rate"] == 1.0
 
     findings = native["readback_findings"]
