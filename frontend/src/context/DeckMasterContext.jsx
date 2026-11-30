@@ -302,7 +302,7 @@ function WorkspaceProvider({ children, initialWorkspace, onWorkspaceChange }) {
     const page = getPage(id);
     if (!page && !drafts[id]) return;
     setCurrentPage(id);
-    setDrafts(value => value[id] && (value[id].conflict || api.isPageDraftDirty(value[id])) ? value : { ...value, [id]: api.createDraft(page, workspace.version) });
+    if (page) setDrafts(value => value[id] && (value[id].conflict || api.isPageDraftDirty(value[id])) ? value : { ...value, [id]: api.createDraft(page, workspace.version) });
     setDrawer('editor');
   };
   const updateDraft = (page) => setDrafts(value => ({ ...value, [page.id]: { ...value[page.id], page } }));

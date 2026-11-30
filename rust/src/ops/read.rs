@@ -83,11 +83,13 @@ fn resolve_previews(
         };
         let mut svg_preview = None;
         if let Some(svg) = &page.svg {
-            svg_preview = connection.query_row(
+            // Adoption may render the same SVG against a new canvas or theme.
+            // Keep each version's preview instead of replacing it with the candidate's.
+            svg_preview = legacy_svg_preview(root, page);
+            if svg_preview.is_none() {
+                svg_preview = connection.query_row(
                 "SELECT rp.preview_file FROM run_pages rp JOIN runs r ON r.id=rp.run_id WHERE r.kind='svg' AND rp.page_id=?1 AND rp.result_file=?2 AND rp.basis=?3 AND rp.preview_file IS NOT NULL ORDER BY r.id DESC LIMIT 1",
                 rusqlite::params![page.id, svg.file, svg.basis], |row| row.get::<_, String>(0)).optional()?;
-            if svg_preview.is_none() {
-                svg_preview = legacy_svg_preview(root, page);
             }
             if svg_preview.is_none() {
                 let mut query =

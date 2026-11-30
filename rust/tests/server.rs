@@ -1660,7 +1660,10 @@ job = json.loads(Path(job_path).read_text())
 svg = Path(job["pages"][0]["svg"]).read_bytes()
 preview = Path(job["output"]) / "preview.png"
 preview.parent.mkdir(parents=True, exist_ok=True)
-preview.write_bytes(b"PNG-CANDIDATE" if b"CANDIDATE" in svg else b"PNG-CURRENT")
+content = b"PNG-CANDIDATE" if b"CANDIDATE" in svg else b"PNG-CURRENT"
+if job["canvas"]["slide_width_in"] == 10:
+    content += b"-RESIZED"
+preview.write_bytes(content)
 print(json.dumps({"preview": str(preview), "findings": []}))
 "#,
     )
@@ -1752,6 +1755,39 @@ print(json.dumps({"preview": str(preview), "findings": []}))
     );
     let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
     assert_eq!(shown["runs"][0]["pages"][0]["result_preview"], preview);
+
+    run(&["run", "adopt", &id_text, "p1"]);
+    let adopted_version = Store::open(&project).unwrap().current().unwrap().version;
+    let mut style = ops::get(&project, None).unwrap()["deck"]["style"].clone();
+    style["canvas"] =
+        json!({"width_px":800,"height_px":600,"slide_width_in":10.0,"slide_height_in":7.5});
+    edit(&project, adopted_version, json!({"style":style}));
+    run(&["run", "adopt", &id_text, "p1"]);
+    let adopted = Store::open(&project).unwrap().current().unwrap();
+    let adopted_preview = adopted.deck.pages[0].preview.as_deref().unwrap();
+    assert_ne!(adopted_preview, preview);
+    assert_eq!(fetch(adopted_preview), b"PNG-CANDIDATE-RESIZED");
+
+    let workspace = service.request("GET", "/api/deck", &[], "").json();
+    assert_eq!(workspace["deck"]["pages"][0]["preview"], adopted_preview);
+    assert_eq!(
+        workspace["deck"]["pages"][0]["svg_preview"],
+        adopted_preview
+    );
+    assert_eq!(workspace["runs"][0]["pages"][0]["result_preview"], preview);
+    assert_eq!(
+        ops::get(&project, None).unwrap()["deck"]["pages"][0]["preview"],
+        adopted_preview
+    );
+    for (version, expected) in [
+        (adopted_version, preview),
+        (adopted.version, adopted_preview),
+    ] {
+        let historical = service
+            .request("GET", &format!("/api/versions/{version}"), &[], "")
+            .json();
+        assert_eq!(historical["deck"]["pages"][0]["preview"], expected);
+    }
     assert!(!marker.exists(), "reading a run rendered a preview");
 }
 
