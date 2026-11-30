@@ -1026,7 +1026,7 @@ def run_native_27p_suite(
         and findings_report.get("status") == "pass"
         and len(readback_items) == 0
         and retention["overall_object_icon_retention_rate"] == 1.0
-        and retention["svg_png_fallback_warnings"] == 0
+        and (skip_render or retention["svg_png_fallback_warnings"] == 0)
         and xml_audit["color_font_fidelity"]["zero_silent_substitution"]
         and len(shared_layout_pages) == 0
         and (skip_render or retention["missing_visual_object_findings"] == 0)
