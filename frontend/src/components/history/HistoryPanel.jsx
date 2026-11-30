@@ -6,12 +6,13 @@ import HistoryViewer from './HistoryViewer.jsx';
 import HistoryCompare from './HistoryCompare.jsx';
 
 export default function HistoryPanel() {
-  const { workspace, busy, restore } = useDeckMaster();
+  const { workspace, busy, restore, loadMoreHistory } = useDeckMaster();
   const [reading, setReading] = useState(null);
   const requestId = useRef(0);
   const retry = useRef(null);
   useEffect(() => () => { ++requestId.current; }, []);
   const history = workspace.history || [];
+  const readVersion = version => getVersion(version, undefined, { workspaceId: workspace.workspace_id });
   const metadata = version => structuredClone(history.find(item => item.id === version) || null);
 
   const open = async (mode, leftVersion, rightVersion = workspace.version, rightFollowsCurrent = mode === 'compare' && rightVersion === workspace.version) => {
@@ -22,7 +23,7 @@ export default function HistoryPanel() {
     setReading({ mode, leftVersion, rightVersion, rightFollowsCurrent, loading: true, error: '', left: null, right: null });
     try {
       const [left, right] = await Promise.all([
-        getVersion(leftVersion), mode === 'compare' ? getVersion(rightVersion) : Promise.resolve(null),
+        readVersion(leftVersion), mode === 'compare' ? readVersion(rightVersion) : Promise.resolve(null),
       ]);
       if (id !== requestId.current) return;
       setReading({ mode, leftVersion, rightVersion, rightFollowsCurrent, left, right, leftMeta, rightMeta, loading: false, error: '' });
@@ -38,7 +39,7 @@ export default function HistoryPanel() {
     setReading(value => ({ ...value, [`${side}Version`]: version,
       rightFollowsCurrent: side === 'right' ? followsCurrent : value.rightFollowsCurrent, loading: true, error: '' }));
     try {
-      const snapshot = await getVersion(version);
+      const snapshot = await readVersion(version);
       if (id !== requestId.current) return;
       setReading(value => ({ ...value, [side]: snapshot, [`${side}Meta`]: meta, loading: false }));
     } catch (error) {
@@ -60,8 +61,9 @@ export default function HistoryPanel() {
     </select>
   </label>;
 
-  if (!reading) return <HistoryList history={history} currentVersion={workspace.version} restoring={busy.restore}
-    onView={version => open('view', version)} onCompare={version => open('compare', version)} onRestore={restore} />;
+  if (!reading) return <><HistoryList history={history} currentVersion={workspace.version} restoring={busy.restore}
+    onView={version => open('view', version)} onCompare={version => open('compare', version)} onRestore={restore} />
+    {workspace.history_has_more && <button className="button" disabled={busy['history-more']} onClick={loadMoreHistory}>{busy['history-more'] ? '正在加载…' : '加载更早版本'}</button>}</>;
   return <div className="history-panel">
     <div className="history-actions">
       <button className="button" onClick={back}>返回历史列表</button>

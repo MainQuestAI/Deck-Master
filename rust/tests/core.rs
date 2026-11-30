@@ -1,5 +1,6 @@
 use deck::error::Error;
 use deck::model::{Patch, Style};
+use deck::store::Store;
 use deck::{ops, store};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -695,4 +696,37 @@ fn deleting_block_and_adding_new_block_does_not_reuse_deleted_id_and_replay_stay
 
     let replayed = ops::put(temp.path(), first.version, patch(replace_patch)).unwrap();
     assert_eq!(replayed.version, updated.version);
+}
+
+#[test]
+fn v8_read_is_unchanged_and_first_write_lazily_adds_nullable_run_start_version() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, "旧格式作品".into()).unwrap();
+    let store = Store::open(path).unwrap();
+    store.connection.execute_batch("ALTER TABLE runs DROP COLUMN start_version_id; PRAGMA user_version=8; PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+    drop(store);
+    let database = path.join(".deck/deck.db");
+    let before = std::fs::read(&database).unwrap();
+    ops::workspace(path).unwrap();
+    assert_eq!(std::fs::read(&database).unwrap(), before);
+    let mut store = Store::open(path).unwrap();
+    let tx = store.transaction().unwrap();
+    tx.execute(
+        "INSERT INTO runs(kind,status) VALUES ('image','cancelled')",
+        [],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    let version: i64 = store
+        .connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 9);
+    let start: Option<i64> = store
+        .connection
+        .query_row("SELECT start_version_id FROM runs", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(start, None);
+    assert_eq!(store.current().unwrap().version, 1);
 }

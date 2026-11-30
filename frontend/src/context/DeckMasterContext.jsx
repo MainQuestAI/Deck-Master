@@ -34,7 +34,29 @@ function safeSessionRemove(key) {
 }
 
 export function DeckMasterProvider({ children }) {
-  const [workspace, setWorkspace] = useState(null);
+  const [initialWorkspace, setInitialWorkspace] = useState(null);
+  return <WorkspaceProvider key={initialWorkspace?.workspace_id || 'initial'} initialWorkspace={initialWorkspace} onWorkspaceChange={setInitialWorkspace}>{children}</WorkspaceProvider>;
+}
+
+function WorkspaceProvider({ children, initialWorkspace, onWorkspaceChange }) {
+  const [workspace, setWorkspace] = useState(initialWorkspace);
+  const identityRef = useRef(initialWorkspace?.workspace_id);
+  const lifetime = useRef(new AbortController());
+  const requestScope = () => ({ workspaceId: workspace?.workspace_id, signal: lifetime.current.signal });
+  useEffect(() => {
+    if (lifetime.current.signal.aborted) lifetime.current = new AbortController();
+    return () => lifetime.current.abort();
+  }, []);
+  const [olderHistory, setOlderHistory] = useState([]);
+  const [olderRuns, setOlderRuns] = useState([]);
+  const [historyCursor, setHistoryCursor] = useState(undefined);
+  const [runsCursor, setRunsCursor] = useState(undefined);
+  const shownWorkspace = workspace && { ...workspace,
+    history: api.mergeById(workspace.history, olderHistory),
+    runs: api.mergeById(workspace.runs, olderRuns),
+    history_has_more: historyCursor === undefined ? workspace.history_has_more : historyCursor !== null,
+    runs_has_more: runsCursor === undefined ? workspace.runs_has_more : runsCursor !== null,
+  };
   const [connectionError, setConnectionError] = useState('');
   const [actionError, setActionError] = useState('');
   const [scene, setScene] = useState('overview');
@@ -46,6 +68,7 @@ export function DeckMasterProvider({ children }) {
   const locks = useRef(new Set());
   const readId = useRef(0);
   const etagRef = useRef(null);
+  const [workspaceEtag, setWorkspaceEtag] = useState(null);
   const [downloadSnapshot, setDownloadSnapshot] = useState(null);
   const [buildResult, setBuildResult] = useState(null);
   const [buildError, setBuildError] = useState('');
@@ -139,14 +162,22 @@ export function DeckMasterProvider({ children }) {
   const refresh = useCallback(async (signal, { conditional = false } = {}) => {
     const id = ++readId.current;
     const result = await api.pollDeck({ signal, etag: conditional ? etagRef.current : null });
+    lifetime.current.signal.throwIfAborted();
     if (signal?.aborted || id !== readId.current) return result.data;
     if (result.etag) etagRef.current = result.etag;
+    if (result.data) setWorkspaceEtag(result.etag || JSON.stringify([result.data.version, result.data.default_build, result.data.content_review]));
     if (!result.unchanged && result.data) {
+      if (identityRef.current && identityRef.current !== result.data.workspace_id) {
+        lifetime.current.abort();
+        onWorkspaceChange(result.data);
+        lifetime.current.signal.throwIfAborted();
+      }
+      identityRef.current = result.data.workspace_id;
       setWorkspace(current => api.mergeWorkspace(current, result.data));
     }
     setConnectionError('');
     return result.data;
-  }, []);
+  }, [onWorkspaceChange]);
 
   useEffect(() => api.createVisibilityPoller({
     poll: async (signal) => {
@@ -173,7 +204,7 @@ export function DeckMasterProvider({ children }) {
     const controller = new AbortController();
     setBuildLoading(true);
     setBuildError('');
-    api.getBuild(defaultBuildId, controller.signal).then(result => {
+    api.getBuild(defaultBuildId, controller.signal, { workspaceId: workspace?.workspace_id }).then(result => {
       if (!controller.signal.aborted) setBuildResult(result);
     }).catch(error => {
       if (!controller.signal.aborted) {
@@ -184,7 +215,7 @@ export function DeckMasterProvider({ children }) {
       if (!controller.signal.aborted) setBuildLoading(false);
     });
     return () => controller.abort();
-  }, [defaultBuildId, workspaceVersion, needsReadback]);
+  }, [defaultBuildId, workspaceVersion, workspaceEtag, needsReadback]);
   const displayedBuildResult = useMemo(() => buildResult && {
     ...buildResult,
     readback_matches_current: buildResult.id === defaultBuildId && buildResult.current_version === workspaceVersion
@@ -197,7 +228,7 @@ export function DeckMasterProvider({ children }) {
     setBusy(value => ({ ...value, [key]: true }));
     setActionError('');
     try { return await work(); }
-    catch (error) { setActionError(error.message); }
+    catch (error) { if (!lifetime.current.signal.aborted) setActionError(error.message); }
     finally {
       locks.current.delete(key);
       setBusy(value => ({ ...value, [key]: false }));
@@ -255,21 +286,21 @@ export function DeckMasterProvider({ children }) {
     const page = getPage(id);
     if (!page && !drafts[id]) return;
     setCurrentPage(id);
-    setDrafts(value => value[id] ? value : { ...value, [id]: api.createDraft(page, workspace.version) });
+    setDrafts(value => value[id] && (value[id].conflict || api.isPageDraftDirty(value[id])) ? value : { ...value, [id]: api.createDraft(page, workspace.version) });
     setDrawer('editor');
   };
   const updateDraft = (page) => setDrafts(value => ({ ...value, [page.id]: { ...value[page.id], page } }));
   const saveDraft = () => perform('save', async () => {
     const draft = drafts[currentPage];
     try {
-      const result = await api.putDeck(draft.base, api.draftPatch(draft));
+      const result = await api.putDeck(draft.base, api.draftPatch(draft), requestScope());
       acceptSave(result);
       setDrafts(value => { const next = { ...value }; delete next[draft.page.id]; return next; });
       setDrawer(null);
       setToast('正文与讲稿已保存');
       await reload();
     } catch (error) {
-      if (error.status !== 409) throw error;
+      if (error.status !== 409 || error.data?.code === 'workspace_mismatch') throw error;
       setDrafts(value => ({ ...value, [draft.page.id]: { ...value[draft.page.id], conflict: error.data } }));
       await reload();
     }
@@ -331,7 +362,7 @@ export function DeckMasterProvider({ children }) {
     if (!patch || draft.conflict) return;
     setContextDrafts(value => ({ ...value, [kind]: { ...value[kind], error: '' } }));
     try {
-      const result = await api.putDeck(draft.base, patch);
+      const result = await api.putDeck(draft.base, patch, requestScope());
       acceptSave(result);
       setContextDrafts(value => ({ ...value, [kind]: api.createContextDraft(result.deck[kind], result.version) }));
       setToast(kind === 'brief'
@@ -339,13 +370,14 @@ export function DeckMasterProvider({ children }) {
         : (result.deck.pages.length ? '框架已修改；正文如需按新框架调整，请在当前 Codex 会话继续' : '框架已保存'));
       await reload();
     } catch (error) {
+      if (error.data?.code === 'workspace_mismatch') throw error;
       setContextDrafts(value => ({ ...value, [kind]: { ...value[kind], error: error.status === 409 ? '' : error.message, conflict: error.status === 409 ? error.data : value[kind].conflict } }));
       if (error.status === 409) await refreshContextConflict(kind);
     }
   });
   const createPage = () => perform('create', async () => {
     const id = api.createPageId(pages, drafts);
-    const result = await api.putDeck(workspace.version, { order: [...pages.map(page => page.id), id], pages: [{ id }] });
+    const result = await api.putDeck(workspace.version, { order: [...pages.map(page => page.id), id], pages: [{ id }] }, requestScope());
     acceptSave(result);
     const page = result.deck.pages.find(page => page.id === id);
     setDrafts(value => ({ ...value, [id]: api.createDraft(page, result.version) }));
@@ -356,11 +388,11 @@ export function DeckMasterProvider({ children }) {
   });
   const savePageOrder = async (patch) => {
     try {
-      const result = await api.putDeck(workspace.version, patch);
+      const result = await api.putDeck(workspace.version, patch, requestScope());
       acceptSave(result);
       return result;
     } catch (error) {
-      if (error.status === 409) {
+      if (error.status === 409 && error.data?.code !== 'workspace_mismatch') {
         setToast('页面或页序已变化，请核对最新内容后重新操作');
         await reload();
       }
@@ -394,20 +426,20 @@ export function DeckMasterProvider({ children }) {
     await reload();
   });
   const stopRun = (id) => perform(`cancel-${id}`, async () => {
-    const result = await api.cancelRun(id);
+    const result = await api.cancelRun(id, requestScope());
     ++readId.current;
     setWorkspace(current => ({ ...current, runs: current.runs.map(run => result.runs.find(item => item.id === run.id) || run) }));
     setToast('任务已停止，迟到结果仅保存');
     await reload();
   });
   const build = () => perform('build', async () => {
-    const result = await api.buildDeck();
+    const result = await api.buildDeck(undefined, requestScope());
     setDownloadSnapshot({ kind: 'build', status: result });
     setToast('PPTX 已构建，可下载');
     await reload();
   });
   const download = (format) => perform(`export-${format}`, async () => {
-    const result = await api.exportDeck(format, workspace?.deck?.brief?.title);
+    const result = await api.exportDeck(format, workspace?.deck?.brief?.title, requestScope());
     setDownloadSnapshot({ kind: `export-${format}`, status: result.status });
     const url = URL.createObjectURL(result.blob);
     const link = document.createElement('a');
@@ -434,14 +466,14 @@ export function DeckMasterProvider({ children }) {
     setPendingDraftRecovery(null);
   };
   const restore = (version) => perform('restore', async () => {
-    acceptSave(await api.restoreVersion(version));
+    acceptSave(await api.restoreVersion(version, requestScope()));
     setToast('已恢复为新版本，历史和未保存输入仍保留');
     await reload();
   });
   const addReview = (text, pageId, { clearDraft = true, busyKey } = {}) => perform(
     busyKey || `review-add-${pageId ? `page:${pageId}` : 'deck'}`,
     async () => {
-      const review = await api.addReview(text, pageId);
+      const review = await api.addReview(text, pageId, requestScope());
       if (clearDraft) {
         setReviewDrafts(value => ({ ...value, [pageId ? `page:${pageId}` : 'deck']: '' }));
       }
@@ -451,23 +483,43 @@ export function DeckMasterProvider({ children }) {
     },
   );
   const resolveReview = (id) => perform(`review-resolve-${id}`, async () => {
-    await api.resolveReview(id);
+    await api.resolveReview(id, requestScope());
     setToast('意见已标记为已处理');
     await reload();
   });
-  const compareCandidate = (run, result) => {
-    const page = getPage(result.page_id);
+  const loadMoreHistory = () => perform('history-more', async () => {
+    const before = historyCursor ?? workspace.history?.at(-1)?.id;
+    if (!before) return;
+    const page = await api.getWorkspacePage('versions', before, requestScope());
+    setOlderHistory(items => api.mergeById(items, page.items));
+    setHistoryCursor(page.next_before);
+  });
+  const loadMoreRuns = () => perform('runs-more', async () => {
+    const before = runsCursor ?? workspace.runs?.filter(run => run.status !== 'open').at(-1)?.id;
+    if (!before) return;
+    const page = await api.getWorkspacePage('runs', before, requestScope());
+    setOlderRuns(items => api.mergeById(items, page.items));
+    setRunsCursor(page.next_before);
+  });
+  const compareCandidate = (run, result) => perform('compare', async () => {
+    // Historical pages are retained across polls; refresh the chosen older run before comparing.
+    if (olderRuns.some(item => item.id === run.id)) {
+      run = await api.getRun(run.id, requestScope());
+      setOlderRuns(items => api.mergeById([run], items));
+      result = run.pages.find(item => item.page_id === result.page_id);
+    }
+    const page = getPage(result?.page_id);
     if (!page || !result.result_file) return;
     setComparison(api.comparisonSnapshot(run, result, page, workspace.version));
     setScene('compare');
-  };
+  });
   const adoptCandidate = (note) => perform('adopt', async () => {
     const target = {
       runId: comparison.runId,
       pageId: comparison.pageId,
       candidateFile: comparison.candidateFile,
     };
-    const result = await api.adoptCandidate(target.runId, target.pageId, target.candidateFile, note);
+    const result = await api.adoptCandidate(target.runId, target.pageId, target.candidateFile, note, requestScope());
     const warnings = Array.isArray(result?.warnings) ? result.warnings : [];
     const updatedPage = result?.runs?.[0]?.pages?.find(item => item.page_id === target.pageId);
     const adoptedFile = updatedPage?.result_file || target.candidateFile;
@@ -485,14 +537,14 @@ export function DeckMasterProvider({ children }) {
   });
 
   const uploadPageImage = (pageId, file) => perform('upload-image', async () => {
-    const result = await api.uploadPageImage(pageId, file);
+    const result = await api.uploadPageImage(pageId, file, requestScope());
     setToast('页面原图已上传');
     await reload();
     return result;
   });
 
   return <DeckMasterContext.Provider value={{
-    workspace, pages, revision: workspace?.version, activeProject: workspace?.deck.brief.title || '未命名作品',
+    workspace: shownWorkspace, loadMoreHistory, loadMoreRuns, pages, revision: workspace?.version, activeProject: workspace?.deck.brief.title || '未命名作品',
     connectionError, actionError, busy, refresh: reload, scene, setScene, currentPage,
     getPage, getPageNumStr, openPage, openPageReviews, openHostHandoff, handoffRequest, consumeHandoffRequest, handoffDrafts, updateHandoffDraft, editPage, createPage, movePage, removePage, drafts, updateDraft, saveDraft, rebaseDraft, discardDraft,
     contextDrafts, openContextEdit, updateContextDraft, saveContext, refreshContextConflict, resolveContextConflict,

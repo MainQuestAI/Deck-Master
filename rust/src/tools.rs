@@ -30,6 +30,10 @@ pub struct Extraction {
 
 fn interpreter() -> Result<OsString> {
     if let Some(value) = std::env::var_os("DECK_TOOLS_PYTHON") {
+        let path = Path::new(&value);
+        if path.is_relative() && path.components().count() > 1 {
+            return Ok(std::env::current_dir()?.join(path).into_os_string());
+        }
         return Ok(value);
     }
     if let Ok(exe) = std::env::current_exe()

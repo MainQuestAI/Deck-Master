@@ -17,8 +17,8 @@ pub use export::{doctor, export_markdown, export_md, export_pptx};
 pub use material::{material_add, material_text};
 pub use native::{icon_search, run_crop, run_validate};
 pub use read::{
-    WorkspaceQuery, get, import, new, project_file, show, version_get, workspace,
-    workspace_with_etag,
+    WorkspaceQuery, get, import, new, project_file, project_workspace_id, show, version_get,
+    version_view, workspace, workspace_page, workspace_run, workspace_with_etag,
 };
 pub use review::{
     Review, review_add, review_add_content, review_get, review_list, review_list_records,

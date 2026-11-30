@@ -26,7 +26,7 @@ deck --project "$DECK_PROJECT" restore <version>
 - 写正文前须先让 `deck show` 或 `deck get` 的原文出现在本次工具结果中，阅读其中的 `writing_brief`（讲述人、语气、待决事项与关注点），再动笔；仅提取版本号不算读过。
 - `brief`、`framing`、`style` 按完整单元覆盖，修改前先读取当前值避免丢字段；不改的顶层单元省略。回传 `get` 输出前先删去只读计算字段 `writing_brief`、`outline`、`gap_list`。
 - `put --base` 冲突时退出 5 并列出冲突单元，须先重读并合并作者意图再保存。`restore N` 将历史版本恢复为新版本，不删历史。
-- 局部改稿：`get --pages p2` 只取目标页；只改讲稿时仅提交 `{id, notes}`；新增或删页须同时提交完整 `order`；重排只交 `order`。
+- 局部改稿：`get --pages p2` 只取目标页；只改讲稿时仅提交 `{id, notes}`；新增或删页须同时提交完整 `order` 和 `pages` 中对应的页；删页在 `pages` 中提交被删页的 `{id}`；重排只交 `order`。
 - 页型与论证：承担判断/建议的页写 `kind: "judgment"` 并手写 `argument`，硬性缺口与内部条目规则见 [page-writing.md](page-writing.md#硬性缺口与内部条目)。
 - 企业母版主题与字体检查：
 
