@@ -1,0 +1,25 @@
+{
+  "schema": "deck.benchmark.content.v1",
+  "case_id": "content-f3",
+  "synthetic": true,
+  "title": "云舟工单设备维保派单流转与 SLA 响应规范（合成夹具 F3）",
+  "task_type": "状态流与逐行查阅表混合任务",
+  "expected_page_count": 7,
+  "inputs": [
+    "brief.md",
+    "material.md"
+  ],
+  "frozen_input_sha256": {
+    "brief.md": "7307263bd2ecf800391ea270aa8062d5a40eb6da1d99da261410634f5e63844c",
+    "material.md": "888204a8b86a9cfff749299029ad10ae1233b60dd383efbee5ccf2461088d77c"
+  },
+  "evaluation_anchors": {
+    "required_hard_gaps": [
+      "跨仓调拨备件的中位耗时"
+    ],
+    "forbidden_internal_notes": [
+      "二季度盘点表的 19 张差异工单数"
+    ],
+    "blind_review_template": "../../blind-review-template.md"
+  }
+}
