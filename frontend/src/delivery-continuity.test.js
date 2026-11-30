@@ -464,3 +464,85 @@ test('a content-review-only poll refreshes build detail but preserves the downlo
   assert.equal(context.downloadSnapshot, frozen);
   assert.equal(frozen.status.content_review.status, 'unreviewed');
 });
+
+test('loaded history and tasks remain complete when new records move the recent window', async () => {
+  let context;
+  function Probe() { context = useDeckMaster(); return null; }
+  const ws = sampleWorkspace();
+  const records = (newest, count) => Array.from({ length: count }, (_, index) => ({ id: newest - index }));
+  const runs = newest => records(newest, 20).map(row => ({ ...row, kind: 'image', status: 'done', pages: [] }));
+  ws.version = 51;
+  ws.history = records(51, 50);
+  ws.history_total = 51;
+  ws.history_has_more = true;
+  ws.runs = runs(21);
+  ws.runs_total = 21;
+  ws.runs_has_more = true;
+  globalThis.fetch = async url => {
+    if (url === '/api/versions?before=2') return Response.json({ items: [{ id: 1 }], next_before: null, workspace_id: ws.workspace_id });
+    if (url === '/api/runs?before=2') return Response.json({ items: [{ id: 1, kind: 'image', status: 'done', pages: [] }], next_before: null, workspace_id: ws.workspace_id });
+    if (url === '/api/versions?before=55') return Response.json({ items: records(54, 50), next_before: 5, workspace_id: ws.workspace_id });
+    if (url === '/api/runs?before=25') return Response.json({ items: [{ id: 24, kind: 'image', status: 'done', pages: [] }], next_before: 24, workspace_id: ws.workspace_id });
+    return Response.json(structuredClone(ws));
+  };
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(Probe))); });
+  await act(async () => { await context.loadMoreHistory(); await context.loadMoreRuns(); });
+  for (const added of [1, 2]) {
+    ws.version = 51 + added;
+    ws.history = records(ws.version, 50);
+    ws.history_total = ws.version;
+    ws.runs = runs(21 + added);
+    ws.runs_total = 21 + added;
+    await act(async () => { await context.refresh(); });
+    assert.deepEqual(context.workspace.history.map(row => row.id), records(ws.version, ws.version).map(row => row.id));
+    assert.deepEqual(context.workspace.runs.map(row => row.id), records(21 + added, 21 + added).map(row => row.id));
+    assert.equal(context.workspace.history_has_more, false);
+    assert.equal(context.workspace.runs_has_more, false);
+  }
+  // If more than a page arrives between polls, the unseen gap remains loadable.
+  ws.version = 104;
+  ws.history = records(104, 50);
+  ws.history_total = 104;
+  ws.runs = runs(44);
+  ws.runs_total = 44;
+  await act(async () => { await context.refresh(); });
+  assert.equal(context.workspace.history_has_more, true);
+  assert.equal(context.workspace.runs_has_more, true);
+  await act(async () => { await context.loadMoreHistory(); await context.loadMoreRuns(); });
+  assert.deepEqual(context.workspace.history.map(row => row.id), records(104, 104).map(row => row.id));
+  assert.deepEqual(context.workspace.runs.map(row => row.id), records(44, 44).map(row => row.id));
+  assert.equal(context.workspace.history_has_more, false);
+  assert.equal(context.workspace.runs_has_more, false);
+});
+
+test('an old open task remains visible with its final state after leaving the recent window', async () => {
+  let context;
+  function Probe() { context = useDeckMaster(); return null; }
+  const ws = sampleWorkspace();
+  const recent = Array.from({ length: 20 }, (_, index) => ({ id: 21 - index, kind: 'image', status: 'done', pages: [] }));
+  const open = { id: 1, kind: 'image', status: 'open', pages: [{ page_id: 'p1', status: 'started' }] };
+  const finished = { ...open, status: 'done', pages: [{ page_id: 'p1', status: 'done', result_file: 'finished.png' }] };
+  ws.runs = [...recent, open];
+  ws.runs_has_more = false;
+  const requests = [];
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push(url);
+    if (url === '/api/runs/1') {
+      assert.equal(options.headers['X-Deck-Workspace'], ws.workspace_id);
+      return Response.json(finished);
+    }
+    return Response.json(structuredClone(ws));
+  };
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(Probe))); });
+  ws.runs = recent;
+  ws.runs_has_more = true;
+  await act(async () => { await context.refresh(); });
+  assert.deepEqual(context.workspace.runs.at(-1), finished);
+  assert.equal(context.workspace.runs.length, 21);
+  assert.equal(requests.filter(url => url === '/api/runs/1').length, 1);
+  await act(async () => { await context.refresh(); });
+  assert.deepEqual(context.workspace.runs.at(-1), finished);
+  assert.equal(requests.filter(url => url === '/api/runs/1').length, 1);
+});

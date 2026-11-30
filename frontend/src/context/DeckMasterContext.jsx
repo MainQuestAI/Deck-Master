@@ -40,6 +40,7 @@ export function DeckMasterProvider({ children }) {
 
 function WorkspaceProvider({ children, initialWorkspace, onWorkspaceChange }) {
   const [workspace, setWorkspace] = useState(initialWorkspace);
+  const lastPolledWorkspace = useRef(initialWorkspace);
   const identityRef = useRef(initialWorkspace?.workspace_id);
   const lifetime = useRef(new AbortController());
   const requestScope = () => ({ workspaceId: workspace?.workspace_id, signal: lifetime.current.signal });
@@ -51,11 +52,15 @@ function WorkspaceProvider({ children, initialWorkspace, onWorkspaceChange }) {
   const [olderRuns, setOlderRuns] = useState([]);
   const [historyCursor, setHistoryCursor] = useState(undefined);
   const [runsCursor, setRunsCursor] = useState(undefined);
+  const history = api.mergeById(workspace?.history, olderHistory);
+  const runs = api.mergeById(workspace?.runs, olderRuns);
   const shownWorkspace = workspace && { ...workspace,
-    history: api.mergeById(workspace.history, olderHistory),
-    runs: api.mergeById(workspace.runs, olderRuns),
-    history_has_more: historyCursor === undefined ? workspace.history_has_more : historyCursor !== null,
-    runs_has_more: runsCursor === undefined ? workspace.runs_has_more : runsCursor !== null,
+    history,
+    runs,
+    history_has_more: workspace.history_total !== undefined ? history.length < workspace.history_total
+      : historyCursor === undefined ? workspace.history_has_more : historyCursor !== null,
+    runs_has_more: workspace.runs_total !== undefined ? runs.length < workspace.runs_total
+      : runsCursor === undefined ? workspace.runs_has_more : runsCursor !== null,
   };
   const [connectionError, setConnectionError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -164,17 +169,28 @@ function WorkspaceProvider({ children, initialWorkspace, onWorkspaceChange }) {
     const result = await api.pollDeck({ signal, etag: conditional ? etagRef.current : null });
     lifetime.current.signal.throwIfAborted();
     if (signal?.aborted || id !== readId.current) return result.data;
-    if (result.etag) etagRef.current = result.etag;
-    if (result.data) setWorkspaceEtag(result.etag || JSON.stringify([result.data.version, result.data.default_build, result.data.content_review]));
     if (!result.unchanged && result.data) {
       if (identityRef.current && identityRef.current !== result.data.workspace_id) {
         lifetime.current.abort();
         onWorkspaceChange(result.data);
         lifetime.current.signal.throwIfAborted();
       }
+      const previous = lastPolledWorkspace.current;
+      // An old open run can close outside the recent window; retain its final state.
+      const finishedRuns = await Promise.all((previous?.runs || [])
+        .filter(run => run.status === 'open' && !result.data.runs.some(item => item.id === run.id))
+        .map(run => api.getRun(run.id, { workspaceId: result.data.workspace_id, signal: signal || lifetime.current.signal })));
+      lifetime.current.signal.throwIfAborted();
+      if (signal?.aborted || id !== readId.current) return result.data;
+      // Keep records that roll out of the first page after the author has seen them.
+      setOlderHistory(items => api.mergeById(previous?.history, items));
+      setOlderRuns(items => api.mergeById([...(previous?.runs || []), ...finishedRuns], items));
+      lastPolledWorkspace.current = result.data;
       identityRef.current = result.data.workspace_id;
       setWorkspace(current => api.mergeWorkspace(current, result.data));
     }
+    if (result.etag) etagRef.current = result.etag;
+    if (result.data) setWorkspaceEtag(result.etag || JSON.stringify([result.data.version, result.data.default_build, result.data.content_review]));
     setConnectionError('');
     return result.data;
   }, [onWorkspaceChange]);
@@ -503,7 +519,7 @@ function WorkspaceProvider({ children, initialWorkspace, onWorkspaceChange }) {
   });
   const compareCandidate = (run, result) => perform('compare', async () => {
     // Historical pages are retained across polls; refresh the chosen older run before comparing.
-    if (olderRuns.some(item => item.id === run.id)) {
+    if (olderRuns.some(item => item.id === run.id) && !workspace.runs.some(item => item.id === run.id)) {
       run = await api.getRun(run.id, requestScope());
       setOlderRuns(items => api.mergeById([run], items));
       result = run.pages.find(item => item.page_id === result.page_id);
