@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 2.0.0 — 2026-11-30
+
+See [2.0.0 release notes](docs/releases/2.0.0.md) for full details, layered
+verification records (mechanism / real tools / real Host / unexecuted items),
+and the open-issue triage list. Rust `deck`, `deck-tools`, and WebUI source
+versions are `2.0.0`; tag `v2.0.0` and GitHub Release prebuilt bundles follow
+separately after merge and explicit maintainer authorization.
+
+- **Rust 核心与合同重构（W1）**：`ops` 按领域拆分为独立模块并引入强类型状态枚举（#363）；SQLite 开启 WAL 模式并确保单调材料/块 ID；引入显式 `BasisInput`（`img-v2` / `svg-v3`）黄金哈希合同与不可读前缀兜底（#365）；统一错误模型与 v2 退出码 `0/2/3/4/5/6/7` + `--error-format json`（#366）；`run start` 强校验收敛至本次目标页字段并将缺失框架项改为 `warnings`，`run call` 写事务内增加依据守卫（#367）；`GET /api/deck` 支持 `ETag`/`304` 轮询与分页，`/api/files/{sha}` 支持不可变缓存（#368）。
+- **纯 Python 原生输出、混合构建与企业母版（W2）**：`python-pptx` 替代 Node.js / PptxGenJS 成为原生 PPTX 渲染引擎（去除 Node 运行时依赖，#369/#372）；新增一等 CLI 子命令 `deck icon search`、`deck run crop`、`deck run validate`（#370）；抽出统一 `readback_core` 并新增非阻断 `missing_visual_object` 告警（#371）；支持按页 `native + svg` 混合构建并跳过默认组装冗余渲染（#372）；新增清洗式企业 `.pptx` 母版主题 `deck style theme set/clear` 与格式版本 `8`（#373）。
+- **WebUI 商业表达与改稿闭环（W3）**：统一字段注册表与完整格式 7 意图/论证编辑（#374）；新增字段级三方冲突对照、单页/总览 Host 交接与真实审阅角标（#375）；支持 native 任务停止、固定同页比对与带结论采用（#376）；交付面板分列构建来源审阅与当前作品审阅，新增 `deck serve --port/--open` 与按 `workspace_id` 隔离的草稿连续性（#377）；清理旧原型死代码与未用 CSS token（#378）。
+- **安装、预编译分发与 Host 接入（W4）**：移除旧布局 `entry-migrations` 迁移分支，安装末尾自动执行 `deck doctor`（#379）；新增 `release.yml` 预编译打包工作流、`macos-15` CI、锁定依赖 `requirements.lock` 与 macOS Fontconfig 自动探测（#380）；发布 `docs/host-contract.md` 最小协议并新增单页原图上传接口 `POST /api/pages/{page}/image`（#381）。
+- **Skill 瘦身、v2 合同与仓库清理（W5）**：四职责 Skill 规则单一归属且默认读物全压至 ≤ 30 KB，`commands.md` 压至 93 行，重写 `test_skill_entries.py` 为 9 项结构测试（#391）；重写 `docs/specs/rust-rebuild/README.md` 为 130 行 v2 合同并统一 `ROADMAP.md` / `DESIGN.md` / `README`（#394）；19 个历史 spec 目录与根目录残留产物打包归档至 Release `docs-history-archive-20261129` 并移出工作树（#393）。
+- **可复跑合成基准与盲评模板（W6）**：新增纯合成内容夹具 `content-f1..f3`、27 页 native 基准 `native-27p`、`benchmarks/run_benchmark.py` 指标脚本与标准化两段式 Q1-A 盲评模板 `benchmarks/blind-review-template.md`。
+- **依赖更新**：`actions/download-artifact` v8（#382）、`rusqlite` 0.40.2（#383）、`clap` 4.6.10（#384）、`sha2` 0.11.1（#385）、`jsdom` 31.0.1（#389）。
+
 ## 1.1.4 — 2026-11-26
 
 See [1.1.4 release notes](docs/releases/1.1.4.md) for the changes merged after

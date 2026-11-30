@@ -1,6 +1,6 @@
-# Install and use Deck Master 1.1.4
+# Install and use Deck Master 2.0.0
 
-Deck Master 1.1.4 provides the Rust CLI `deck`, a loopback Web UI (`deck serve`),
+Deck Master 2.0.0 provides the Rust CLI `deck`, a loopback Web UI (`deck serve`),
 file tools (`deck-tools`), and the Codex Skill tree in `deck-skill/`. The
 default install links the complete `deck-master`, `deck-content`, `deck-design`,
 and `deck-review` directories into `~/.codex/skills`. `--skills-root` changes
@@ -127,7 +127,7 @@ One process serves one project.
 The old `/studio/` and `/v2/` addresses no longer work; use the address printed by `deck serve`.
 
 Command examples: [deck-skill/references/commands.md](../deck-skill/references/commands.md).
-Release scope: [1.1.4 notes](releases/1.1.4.md).
+Release scope: [2.0.0 notes](releases/2.0.0.md).
 
 ## Import an existing archive
 

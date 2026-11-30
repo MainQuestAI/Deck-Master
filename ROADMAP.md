@@ -9,7 +9,7 @@ Deck Master 的现行架构与合同以 [AGENTS.md](AGENTS.md) 和 [v2 架构与
 | **1.1.4（已发布）** | 稳定加固补丁 | 项目格式 7、依据投影、子进程隔离、EXIF 归一、本地 HTTP 安全加固与跨平台修复（见 [1.1.4 说明](docs/releases/1.1.4.md)） |
 | **2.0-α（已合入 `main`）** | 内核清理与纯 Python 原生输出 | `ops` 模块化、统一错误码与 `--error-format json`、`run start` 局部强校验与 `run call` 依据守卫、纯 Python `python-pptx` 原生生成（去除 Node.js 运行时依赖）、native+SVG 混合构建、企业 PPTX 母版主题与一等 CLI（`deck icon search` / `run crop` / `run validate` / `style theme`） |
 | **2.0-β（已合入 `main`）** | WebUI 商业表达闭环 | 格式 7 意图与论证编辑、字段级冲突对照、单页 Host 交接、native 一等对照与带结论采用、构建与当前审阅分列及按 `workspace_id` 隔离的草稿连续性 |
-| **2.0-rc（推进中）** | 分发、文档与质量验收 | 预编译包分发与 `macos-15` CI（已合入）；四角色 Skill 瘦身至 30 KB 与结构测试、v2 合同重写与历史 spec 归档（本阶段）；可复跑合成质量基准与盲评模板、桌面 PowerPoint/WPS 往返验收与 `v2.0.0` 发布（待推进） |
+| **2.0-rc（发版准备就绪）** | 分发、文档与质量验收 | 预编译包分发与 `macos-15` CI（#380）、四角色 Skill 瘦身与结构测试（#391）、v2 合同重写与历史 spec 归档（#394/#393）、可复跑合成基准与 Q1-A 盲评模板（C31）及 `2.0.0` 发版说明（[2.0.0 说明](docs/releases/2.0.0.md)）已就绪；待独立 Q1-A 盲评、PowerPoint/WPS 实机往返复核与老板批复后打 `v2.0.0` 标签发布 |
 
 ## 明确不做（长期边界）
 
