@@ -914,12 +914,13 @@ def run_native_27p_suite(
     *,
     skip_render: bool = False,
     theme_path: Path | None = None,
+    font_override: str | None = None,
 ) -> dict[str, object]:
     total_start = time.perf_counter()
     spec = json.loads(NATIVE_SPEC_PATH.read_text(encoding="utf-8"))
     canvas = spec["canvas_px"]
     palette = spec["palette"]
-    font = spec["font"]
+    font = font_override.strip() if font_override and font_override.strip() else spec["font"]
     work_root = work_dir.resolve()
     work_root.mkdir(parents=True, exist_ok=True)
 
@@ -1089,6 +1090,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional cleaned corporate .pptx template to test during 27-page assembly.",
     )
     parser.add_argument(
+        "--font",
+        type=str,
+        default=None,
+        help="Explicitly override the declared font family across all 27 pages (defaults to spec.json font; never silently falls back).",
+    )
+    parser.add_argument(
         "--out",
         type=Path,
         default=None,
@@ -1117,6 +1124,7 @@ def main(argv: list[str] | None = None) -> int:
             work_dir / "native-27p",
             skip_render=bool(args.skip_render),
             theme_path=args.theme,
+            font_override=args.font,
         )
         report["native_27p"] = native_res
         overall_ok = overall_ok and bool(native_res["passed"])
