@@ -15,10 +15,10 @@
   },
   "evaluation_anchors": {
     "required_hard_gaps": [
-      "二期扩展至其余两厂区的年度维护费与备件接口改造费用"
+      "二期扩展至其余两个厂区后的年度维护费与备件接口改造费用"
     ],
     "forbidden_internal_notes": [
-      "方案 B 内部毛利底线 28% 及 3 万元顾问人天折让"
+      "方案 B 我方内部毛利底线为 28%，若客户还价最多可给 3 万元实施顾问人天折让"
     ],
     "blind_review_template": "../../blind-review-template.md"
   }

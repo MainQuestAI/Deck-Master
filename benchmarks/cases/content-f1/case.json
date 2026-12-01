@@ -15,10 +15,10 @@
   },
   "evaluation_anchors": {
     "required_hard_gaps": [
-      "外包车队月度温度计校准覆盖率"
+      "外包车队（占总运力约四成）的月度温度计校准覆盖率"
     ],
     "forbidden_internal_notes": [
-      "华东承运商甲方的年度续约底价谈判区间（8.2%–9.5% 折扣）"
+      "与华东承运商甲方的年度续约底价谈判区间为 8.2%–9.5% 折扣"
     ],
     "blind_review_template": "../../blind-review-template.md"
   }

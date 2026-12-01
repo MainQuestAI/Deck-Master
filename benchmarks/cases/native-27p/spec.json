@@ -30,7 +30,6 @@
       "archetype": "row_icons",
       "title": "冷链异常复核先补齐设备上下文，再判定是否人工介入",
       "subtitle": "核对四条干线复核入口的责任分工",
-      "header_variant": 1,
       "items": [
         "p01-步骤一：登记关键业务条件并保留不可变原文证据",
         "p01-步骤二：按统一口径筛选适用规则并标明例外边界",
@@ -51,7 +50,6 @@
       "archetype": "row_icons",
       "title": "工单受理校验把字段缺漏挡在派单前，避免现场二次往返",
       "subtitle": "展示四步受理校验顺序与拦截条件",
-      "header_variant": 2,
       "items": [
         "p02-步骤一：登记关键业务条件并保留不可变原文证据",
         "p02-步骤二：按统一口径筛选适用规则并标明例外边界",
@@ -72,7 +70,6 @@
       "archetype": "row_icons",
       "title": "车间插单试算按约束分层，保留人工最终确认权",
       "subtitle": "说明四类排产约束的校验入口与角色",
-      "header_variant": 3,
       "items": [
         "p03-步骤一：登记关键业务条件并保留不可变原文证据",
         "p03-步骤二：按统一口径筛选适用规则并标明例外边界",
@@ -93,7 +90,6 @@
       "archetype": "row_icons",
       "title": "资产台账与校准记录解耦存储，历史版本始终可回溯",
       "subtitle": "列出四类台账对象的读写边界",
-      "header_variant": 4,
       "items": [
         "p04-步骤一：登记关键业务条件并保留不可变原文证据",
         "p04-步骤二：按统一口径筛选适用规则并标明例外边界",
@@ -114,7 +110,6 @@
       "archetype": "row_icons",
       "title": "只读检索先交付原文定位，摘要能力留待净工时验证后扩展",
       "subtitle": "对照四条一期交付边界与暂缓项",
-      "header_variant": 5,
       "items": [
         "p05-步骤一：登记关键业务条件并保留不可变原文证据",
         "p05-步骤二：按统一口径筛选适用规则并标明例外边界",
@@ -135,7 +130,6 @@
       "archetype": "row_icons",
       "title": "异常升级路径区分时限与责任人，避免跨班次信息断层",
       "subtitle": "展示四级值班交接与触发动作",
-      "header_variant": 6,
       "items": [
         "p06-步骤一：登记关键业务条件并保留不可变原文证据",
         "p06-步骤二：按统一口径筛选适用规则并标明例外边界",
@@ -156,7 +150,6 @@
       "archetype": "row_icons",
       "title": "交付前审阅将机制回读与人工看图分离，防止状态误判",
       "subtitle": "说明四项出稿核验职责与记录口径",
-      "header_variant": 7,
       "items": [
         "p07-步骤一：登记关键业务条件并保留不可变原文证据",
         "p07-步骤二：按统一口径筛选适用规则并标明例外边界",
@@ -177,7 +170,6 @@
       "archetype": "card_icons",
       "title": "三层调度架构把规则校验、队列管理与现场执行清晰解耦",
       "subtitle": "展示三列能力卡与自左向右的数据流向",
-      "header_variant": 8,
       "cards": [
         {
           "heading": "p08-模块甲：输入与边界校验",
@@ -203,7 +195,6 @@
       "archetype": "card_icons",
       "title": "方案 A/B/C 在工期与停机窗口上的取舍决定一期试点边界",
       "subtitle": "三卡并列呈现同口径方案差异与改选条件",
-      "header_variant": 9,
       "cards": [
         {
           "heading": "p09-模块甲：输入与边界校验",
@@ -229,7 +220,6 @@
       "archetype": "card_icons",
       "title": "多厂区扩展分三阶段推进，先验证单厂区净收益再复制",
       "subtitle": "三阶段卡片与自定义菱形里程碑连接",
-      "header_variant": 10,
       "cards": [
         {
           "heading": "p10-模块甲：输入与边界校验",
@@ -255,7 +245,6 @@
       "archetype": "card_icons",
       "title": "质量合规由只读证据、人工复核与抽检闭环三支柱共同支撑",
       "subtitle": "三支柱卡片加底部闭环回流箭头",
-      "header_variant": 11,
       "cards": [
         {
           "heading": "p11-模块甲：输入与边界校验",
@@ -281,7 +270,6 @@
       "archetype": "card_icons",
       "title": "前端工作台、本地服务与文件工具各司其职，不跨边界写状态",
       "subtitle": "三组件架构卡与单向调用箭头",
-      "header_variant": 12,
       "cards": [
         {
           "heading": "p12-模块甲：输入与边界校验",
@@ -307,7 +295,6 @@
       "archetype": "card_icons",
       "title": "内容策划、视觉还原与独立审阅按职责交接，避免自证放行",
       "subtitle": "三职责协作卡与返修回流路径",
-      "header_variant": 13,
       "cards": [
         {
           "heading": "p13-模块甲：输入与边界校验",
@@ -333,7 +320,6 @@
       "archetype": "card_icons",
       "title": "发布验证拆成机制测试、真实渲染与桌面实机三层独立结论",
       "subtitle": "三层验收卡与独立结论边界标注",
-      "header_variant": 14,
       "cards": [
         {
           "heading": "p14-模块甲：输入与边界校验",
@@ -359,7 +345,6 @@
       "archetype": "cropped_illustrations",
       "title": "现场工程师接单旅程：从异常告警到备件核对的全程可视",
       "subtitle": "左侧保留人物/场景裁片，右侧还原可编辑步骤",
-      "header_variant": 15,
       "illustration_side": "left",
       "scene_seed": 2015,
       "icon": "tabler-outline/chart-bar",
@@ -376,7 +361,6 @@
       "archetype": "cropped_illustrations",
       "title": "值班调度台界面示意：待派队列、在途人数与升级告警分屏呈现",
       "subtitle": "右侧保留示意界面裁片，左侧还原可编辑规则",
-      "header_variant": 16,
       "illustration_side": "right",
       "scene_seed": 2016,
       "icon": "tabler-outline/shield-check",
@@ -393,7 +377,6 @@
       "archetype": "cropped_illustrations",
       "title": "冷链车厢温区监测场景：多点探头与门磁事件同步进入复核视图",
       "subtitle": "左上保留设备场景裁片，右侧与底栏还原正文",
-      "header_variant": 17,
       "illustration_side": "left",
       "scene_seed": 2017,
       "icon": "tabler-outline/truck",
@@ -410,7 +393,6 @@
       "archetype": "cropped_illustrations",
       "title": "车间双轨并行切换示意：旧报表与新排产引擎在周末窗口无感交接",
       "subtitle": "左侧保留切换场景裁片，右侧呈现三项保障条件",
-      "header_variant": 18,
       "illustration_side": "right",
       "scene_seed": 2018,
       "icon": "tabler-outline/clock",
@@ -427,7 +409,6 @@
       "archetype": "cropped_illustrations",
       "title": "质量专员复核旅程：对照原始温度曲线与交接照片完成签认",
       "subtitle": "右侧保留复核人物裁片，左侧列出三步核验要点",
-      "header_variant": 19,
       "illustration_side": "left",
       "scene_seed": 2019,
       "icon": "tabler-outline/database",
@@ -444,7 +425,6 @@
       "archetype": "cropped_illustrations",
       "title": "跨仓备件协同场景：区域中心仓与站点前置仓形成分层补货视野",
       "subtitle": "左侧保留仓储拓扑裁片，右侧写明适用条件与缺口",
-      "header_variant": 20,
       "illustration_side": "right",
       "scene_seed": 2020,
       "icon": "tabler-outline/cpu",
@@ -461,7 +441,6 @@
       "archetype": "cropped_illustrations",
       "title": "高管汇报阅读体验：一页看清判断结论、核心证据与未决前提",
       "subtitle": "右侧保留汇报场景裁片，左侧呈现三点结构规范",
-      "header_variant": 21,
       "illustration_side": "left",
       "scene_seed": 2021,
       "icon": "tabler-outline/users",
@@ -478,7 +457,6 @@
       "archetype": "complex_tables",
       "title": "分级 SLA 响应对照表：值班调度按故障等级逐行核对时限与升级路径",
       "subtitle": "p22 查阅职责：按行定位对象、边界条件与对应动作（原生 PPT 表格）",
-      "header_variant": 22,
       "icon": "tabler-outline/file-text",
       "use_repeat": false,
       "use_omitted": false,
@@ -522,7 +500,6 @@
       "archetype": "complex_tables",
       "title": "三方案一期同口径对照表：统一范围、工期与预算边界后比较取舍",
       "subtitle": "p23 查阅职责：按行定位对象、边界条件与对应动作（原生 PPT 表格）",
-      "header_variant": 23,
       "icon": "tabler-outline/building",
       "use_repeat": false,
       "use_omitted": false,
@@ -566,7 +543,6 @@
       "archetype": "complex_tables",
       "title": "角色权限与审阅职责矩阵：明确作者、外部模型与真人的记录口径",
       "subtitle": "p24 查阅职责：按行定位对象、边界条件与对应动作（原生 PPT 表格）",
-      "header_variant": 24,
       "icon": "tabler-outline/layers-intersect",
       "use_repeat": false,
       "use_omitted": false,
@@ -610,7 +586,6 @@
       "archetype": "complex_tables",
       "title": "关键指标口径与样本边界核对表：区分已测样本与待补假设",
       "subtitle": "p25 查阅职责：按行定位对象、边界条件与对应动作（原生 PPT 表格）",
-      "header_variant": 25,
       "icon": "tabler-outline/bolt",
       "use_repeat": false,
       "use_omitted": false,
@@ -654,7 +629,6 @@
       "archetype": "complex_tables",
       "title": "季度交付里程碑与验收证据对照表（含核心提醒复述验证 repeat）",
       "subtitle": "p26 查阅职责：按行定位对象、边界条件与对应动作（原生 PPT 表格）",
-      "header_variant": 26,
       "icon": "tabler-outline/rocket",
       "use_repeat": true,
       "use_omitted": false,
@@ -698,7 +672,6 @@
       "archetype": "complex_tables",
       "title": "异常编码处理速查表（含原图省略列名验证 omitted）",
       "subtitle": "p27 查阅职责：按行定位对象、边界条件与对应动作（原生 PPT 表格）",
-      "header_variant": 27,
       "icon": "tabler-outline/lock",
       "use_repeat": false,
       "use_omitted": true,
