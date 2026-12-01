@@ -66,7 +66,7 @@ Rust 仅通过子进程数组参数调用 `deck_tools`，不嵌入 Python。方�
 
 ### 4.1 保存、恢复与材料
 
-- `put --base N` 按单元三方合并：`brief`、`framing`、`style`、`order`、每页作者字段；材料与产物字段不参与覆盖。`content` 保留原文不剥空格，自动补齐/去重块与表格 ID；`evidence` 同条不得同时含非空白 `ref` 和 `gap`。无实质变化返回原版本号；冲突退出 5（HTTP 409）并返回 `{base, submitted, conflicts:[{unit, current}]}`。
+- `put --base N` 按单元三方合并：`brief`、`framing`、`style`、`order`、每页作者字段；材料与产物字段不参与覆盖。`content` 保留原文不剥空格，自动补齐/去重块与表格 ID；`evidence` 同条不得同时含非空白 `ref` 和 `gap`。无实质变化返回原版本号。CLI 冲突退出 `5`，`--error-format json` 在 `details.conflicts` 返回 `[{unit, current}]`；HTTP `PUT /api/deck?base=N` 保存冲突返回 `409`，在顶层返回 `{base, submitted, conflicts:[{unit, current}]}` 及统一错误字段（§5.1）。
 - `restore N` 将历史版本复制为新版本，不删文件也不回滚 run/build。
 - `material add` 保存不可变原件副本后解析，缺工具记 `needs_tool`（退出 3）；`material text` 返回抽取文本 `path` 与原件 `original_path`。`deck import <out> <new>` 只读导入已有 `legacy-export.v1` 档案。
 
@@ -94,12 +94,14 @@ Rust 仅通过子进程数组参数调用 `deck_tools`，不嵌入 Python。方�
 
 ### 5.1 错误与退出码
 
-CLI 支持全局 `--error-format text|json`（默认 `text`）；`json` 与 HTTP 错误共用统一结构 `{code, exit_code, step, message, next, error, details?}`，HTTP 文案不夹带 CLI 参数。
+CLI 支持全局 `--error-format text|json`（默认 `text`）；`json` 与一般 HTTP 错误共用统一结构 `{code, exit_code, step, message, next, error, details?}`，HTTP 文案不夹带 CLI 参数。CLI 保存冲突在 `details.conflicts` 返回 `[{unit, current}]`，无顶层 `base` / `submitted`；无冲突条目时省略 `details`。HTTP `PUT /api/deck?base=N` 保存冲突则返回 `{code, exit_code, step, message, next, error, base, submitted, conflicts:[{unit, current}]}`，冲突字段位于顶层，不在 `details` 下。其他 HTTP `409` 中，`POST /api/runs/{id}/adopt/{page}` 候选冲突使用一般错误结构；`X-Deck-Workspace` 不匹配返回 `{code: "workspace_mismatch", error}`。
 
 | 退出码 | HTTP | 语义 |
 | --- | --- | --- |
 | `0` | `200` | 成功 |
-| `2` | `400` / `404` | 输入错误、SVG 子集错误、目标缺失、JSON/IO/SQL 错误 |
+| `2` | `400` | 输入与 JSON 错误（`input`）、SVG 子集错误（`svg_subset`） |
+| `2` | `404` | 目标缺失（`missing`） |
+| `2` | `500` | 文件 IO 错误（`io`）、SQLite 错误（`sql`） |
 | `3` | `503` | 缺工具或依赖（`soffice`、`pdftoppm`、`rsvg-convert`、字体、解释器等） |
 | `4` | `500` | 外部工具执行失败 |
 | `5` | `409` | 基线或候选冲突（附当前值） |
@@ -115,7 +117,7 @@ CLI 支持全局 `--error-format text|json`（默认 `text`）；`json` 与 HTTP
 | 端点 | 职责 |
 | --- | --- |
 | `GET /api/deck` | 同事务返回 `{workspace_id, version, deck, artifact_status, runs, history, reviews, open_reviews_total, content_review}` |
-| `PUT /api/deck?base=N` | 裸 patch 保存；冲突返回 409 与字段级冲突单元 |
+| `PUT /api/deck?base=N` | 裸 patch 保存；保存冲突返回 `409`，含统一错误字段及顶层 `{base, submitted, conflicts:[{unit, current}]}` |
 | `GET /api/versions?before=N&limit=50`、`GET /api/runs?before=N&limit=20` | 继续读取更早版本/已结束任务，返回 `{items,next_before,workspace_id}`，单页最多 500 条，无历史总量截断 |
 | `GET /api/runs/{id}` | 读取选中任务的最新候选状态 |
 | `GET /api/versions/{v}` / `POST /api/restore/{v}` | 只读历史版本快照 / 恢复历史版本为新版本 |
