@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useDeckMaster } from '../../context/DeckMasterContext';
-import { formatFinding, isNativePage } from '../../api.js';
+import { formatFinding, formatTimestamp, isNativePage } from '../../api.js';
 import PageArtwork from './PageArtwork';
 
 const locatorLabels = [
@@ -51,7 +51,7 @@ export default function PageComparison({ page }) {
       {buildLoading && <p role="status">{buildResult ? `正在刷新构建回读；暂留构建 #${buildResult.id}（来源版本 ${buildResult.version_id}）的历史结果。` : '正在读取构建回读…'}</p>}
       {buildError && <p role="alert">回读结果不可读取：{buildError}</p>}
       {!buildResult ? (!buildLoading && <p className="muted">尚无可展示的构建回读；只有单页检查时，不代表已有整稿构建回读。</p>) : <>
-        <p className="muted">来源版本 {buildResult.version_id} · {buildResult.created_at} · {buildResult.readback_available === false ? '导入成品没有构建回读' : buildResult.readback_matches_current === true ? '检查输入仍匹配，未重新执行检查' : '历史检查不代表当前正文已检查'}。定位按构建时记录显示。</p>
+        <p className="muted">来源版本 {buildResult.version_id} · <time dateTime={buildResult.created_at} title={buildResult.created_at}>{formatTimestamp(buildResult.created_at)}</time> · {buildResult.readback_available === false ? '导入成品没有构建回读' : buildResult.readback_matches_current === true ? '检查输入仍匹配，未重新执行检查' : '历史检查不代表当前正文已检查'}。定位按构建时记录显示。</p>
         {!hasPageReadback ? <p className="muted">{buildResult.readback_available === false ? '该导入成品没有构建回读。' : '本页未参与该次构建，没有本页回读。'}</p> : findings.length ? <ul className="page-comparison-findings">{findings.map((finding, index) => <li key={index}>
           <p>构建时第 {buildResult.pages?.find(item => item.page_id === page.id)?.source_order ?? "未知"} 页 · {formatFinding(finding)}</p>
           <dl>{locatorLabels.filter(([key]) => finding[key] != null).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{locationText(finding[key])}</dd></div>)}</dl>

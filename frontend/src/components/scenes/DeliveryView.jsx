@@ -1,6 +1,6 @@
 import React from 'react';
 import { useDeckMaster } from '../../context/DeckMasterContext';
-import { fileUrl, formatFinding } from '../../api.js';
+import { fileUrl, formatFinding, formatTimestamp } from '../../api.js';
 import ArtifactStatus from '../common/ArtifactStatus';
 
 const states = { open: '进行中', cancelled: '已停止', done: '已完成', pending: '等待执行', started: '结果未知', adopted: '已采用', unadopted: '未采用' };
@@ -56,14 +56,16 @@ export default function DeliveryView() {
       ? { title: '默认构建来源版本内容审阅', review: buildResult.content_review }
       : null;
   const warnings = downloadStatus?.warnings ?? buildResult?.warnings ?? [];
+  const hasDownloadablePptx = Boolean(defaultBuild || buildResult);
   return <div>
     <div className="view-head"><div><h1>任务与交付</h1><p>停止进行中的任务，构建并下载当前作品。</p></div><button className="button" onClick={() => openDrawer('history')}>版本历史与恢复</button></div>
-    <section className="s4-panel"><h2>构建与下载</h2><div className="head-actions s4-actions"><button className="primary" onClick={build} disabled={busy.build}>{busy.build ? '正在构建…' : '构建 PPTX'}</button><button className="button" onClick={() => download('md')} disabled={busy['export-md']}>下载 Markdown</button><button className="button" onClick={() => download('pptx')} disabled={busy['export-pptx']}>下载 PPTX</button></div>
+    <section className="s4-panel"><h2>构建与下载</h2><div className="head-actions s4-actions"><button className="primary" onClick={build} disabled={busy.build}>{busy.build ? '正在构建…' : '构建 PPTX'}</button><button className="button" onClick={() => download('md')} disabled={busy['export-md']}>下载 Markdown</button><button className="button" onClick={() => download('pptx')} disabled={busy['export-pptx'] || !hasDownloadablePptx}>下载 PPTX</button></div>
+      {!hasDownloadablePptx && <p className="muted delivery-disabled-hint">尚无可用 PPTX 构建；完成页面还原并点击「构建 PPTX」后即可下载。</p>}
       <ArtifactStatus status={workspace.artifact_status} />
       {defaultBuild && <><p>默认构建 #{defaultBuild.id} · 来源版本 {defaultBuild.version_id}</p><ArtifactStatus status={defaultBuild} /></>}
       {buildError && <p role="alert">回读结果不可读取：{buildError}</p>}
       {buildLoading && <p role="status">{buildResult ? `正在刷新构建回读；暂留构建 #${buildResult.id}（来源版本 ${buildResult.version_id}）的历史结果。` : '正在读取构建回读…'}</p>}
-      {buildResult && <p>来源版本 {buildResult.version_id} · {buildResult.created_at} · {buildResult.readback_available === false ? '导入成品没有构建回读' : buildResult.readback_matches_current === true ? '该次检查输入仍匹配；未重新执行检查' : '历史检查，不代表当前正文已检查'}</p>}
+      {buildResult && <p>来源版本 {buildResult.version_id} · <time dateTime={buildResult.created_at} title={buildResult.created_at}>{formatTimestamp(buildResult.created_at)}</time> · {buildResult.readback_available === false ? '导入成品没有构建回读' : buildResult.readback_matches_current === true ? '该次检查输入仍匹配；未重新执行检查' : '历史检查，不代表当前正文已检查'}</p>}
       {downloadStatus && <><h3>最近构建或下载的状态</h3><ArtifactStatus status={downloadStatus} /></>}
       <ContentReviewSummary title="当前作品内容审阅" review={liveContentReview} getPage={getPage} getPageNumStr={getPageNumStr} openPage={openPage} />
       {snapshotReview && (
@@ -88,7 +90,7 @@ export default function DeliveryView() {
     <h2>制作任务</h2>
     {!runs.length && <p className="s4-empty">暂无制作任务。Host 开始制作后，进度将在这里显示。</p>}
     {runs.map(run => <section className="s4-panel" key={run.id}><div className="row between"><h3>{runKinds[run.kind] || run.kind} · {states[run.status] || run.status}</h3>{run.status === 'open' && <button className="button" disabled={busy[`cancel-${run.id}`]} onClick={() => stopRun(run.id)}>{busy[`cancel-${run.id}`] ? '正在停止…' : '停止任务'}</button>}</div>
-      <ul>{run.pages.map(page => <li key={page.page_id}>{getPage(page.page_id) ? `第 ${getPageNumStr(page.page_id)} 页` : '已移除页面'} · {states[page.status] || page.status}{page.reason && ` · ${page.reason}`}{page.basis_changed && ' · 依据已变'}{page.basis_incomplete && ' · 旧依据未记录目的和布局'}{page.result_file && <>{getPage(page.page_id) && <button className="button tiny" onClick={() => compareCandidate(run, page)}>比对与采用</button>}{run.kind === 'native' && page.result_preview ? <a className="button tiny quiet" href={fileUrl(page.result_preview)} target="_blank" rel="noreferrer">查看渲染预览</a> : <a className="button tiny quiet" href={fileUrl(page.result_file)} target="_blank" rel="noreferrer">查看结果</a>}</>}</li>)}</ul>
+      <ul className="delivery-run-pages">{run.pages.map(page => <li key={page.page_id}><span>{getPage(page.page_id) ? `第 ${getPageNumStr(page.page_id)} 页` : '已移除页面'} · {states[page.status] || page.status}{page.reason && ` · ${page.reason}`}{page.basis_changed && ' · 依据已变'}{page.basis_incomplete && ' · 旧依据未记录目的和布局'}</span>{page.result_file && <div className="delivery-run-actions">{getPage(page.page_id) && <button className="button tiny" onClick={() => compareCandidate(run, page)}>比对与采用</button>}{run.kind === 'native' && page.result_preview ? <a className="button tiny quiet" href={fileUrl(page.result_preview)} target="_blank" rel="noreferrer">查看渲染预览</a> : <a className="button tiny quiet" href={fileUrl(page.result_file)} target="_blank" rel="noreferrer">查看结果</a>}</div>}</li>)}</ul>
     </section>)}
     {workspace.runs_has_more && <button className="button" disabled={busy['runs-more']} onClick={loadMoreRuns}>{busy['runs-more'] ? '正在加载…' : '加载更早任务'}</button>}
   </div>;

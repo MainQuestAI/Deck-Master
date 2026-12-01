@@ -19,7 +19,7 @@ function EvidenceList({ items = [], change }) {
           multiline
           onChange={text => updateItem(index, buildEvidenceItem(text, mode, detailValue))}
         />
-        <label className="form-group s4-field">
+        <label className="form-group s4-field argument-select-field">
           <span>{labelPrefix} 依据方式</span>
           <select
             value={mode}
@@ -60,7 +60,7 @@ export default function ArgumentEditor({ kind = '', onKindChange, argument = nul
   const updateArgument = patch => onArgumentChange({ ...(argument || emptyArgument()), ...patch });
   return <section className="s4-panel" aria-label="页型与论证结构">
     <h3>页型与论证结构</h3>
-    <label className="form-group s4-field">
+    <label className="form-group s4-field argument-select-field">
       <span>页型</span>
       <select value={kind ?? ''} onChange={event => onKindChange(event.target.value)}>
         {PAGE_KIND_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
