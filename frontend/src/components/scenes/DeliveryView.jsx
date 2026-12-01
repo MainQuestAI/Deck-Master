@@ -33,16 +33,20 @@ const MAX_INLINE_WARNING_PAGES = 6;
 export function groupDeliveryWarnings(warnings) {
   if (!Array.isArray(warnings) || warnings.length === 0) return [];
   const grouped = [];
-  const sharedByMessage = new Map();
+  const sharedByGroup = new Map();
   for (const item of warnings) {
     if (!item || typeof item !== 'object') continue;
     const rawPages = Array.isArray(item.pages) ? item.pages : item.page_id ? [item.page_id] : [];
     if (item.code === 'shared_layout') {
-      const key = item.message || '__shared_layout__';
-      let bucket = sharedByMessage.get(key);
+      if (item.group == null && Array.isArray(item.pages)) {
+        grouped.push({ ...item, pages: [...item.pages] });
+        continue;
+      }
+      const key = item.group != null ? `group:${item.group}` : `msg:${item.message || '__shared_layout__'}`;
+      let bucket = sharedByGroup.get(key);
       if (!bucket) {
         bucket = { ...item, pages: [] };
-        sharedByMessage.set(key, bucket);
+        sharedByGroup.set(key, bucket);
         grouped.push(bucket);
       }
       for (const pageId of rawPages) {

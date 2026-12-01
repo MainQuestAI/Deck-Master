@@ -294,6 +294,26 @@ fn http_url_spans(text: &str) -> Vec<(usize, usize)> {
     spans
 }
 
+fn percent_decode_query_component(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && let (Some(high), Some(low)) = (bytes.get(i + 1), bytes.get(i + 2))
+            && let (Some(high), Some(low)) =
+                ((*high as char).to_digit(16), (*low as char).to_digit(16))
+        {
+            out.push((high * 16 + low) as u8);
+            i += 3;
+            continue;
+        }
+        out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn validate_http_url(url: &str, where_label: &str) -> Result<()> {
     let rest = url.split_once("://").map(|(_, tail)| tail).unwrap_or(url);
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
@@ -309,7 +329,8 @@ fn validate_http_url(url: &str, where_label: &str) -> Result<()> {
             if pair.is_empty() {
                 continue;
             }
-            let key = pair.split('=').next().unwrap_or("").to_ascii_lowercase();
+            let key = percent_decode_query_component(pair.split('=').next().unwrap_or(""))
+                .to_ascii_lowercase();
             if SENSITIVE_QUERY_KEYS.contains(&key.as_str()) {
                 return Err(Error::Input(format!(
                     "{where_label}：链接含认证信息；请移除认证信息后重试"
@@ -320,37 +341,178 @@ fn validate_http_url(url: &str, where_label: &str) -> Result<()> {
     Ok(())
 }
 
+fn uri_scheme(target: &str) -> Option<&str> {
+    let (scheme, _) = target.split_once(':')?;
+    if scheme.as_bytes().first()?.is_ascii_alphabetic()
+        && scheme
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+    {
+        Some(scheme)
+    } else {
+        None
+    }
+}
+
+fn unescape_markdown_destination(target: &str) -> String {
+    let mut output = String::with_capacity(target.len());
+    let mut chars = target.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\'
+            && let Some(next) = chars.as_str().as_bytes().first()
+            && next.is_ascii_punctuation()
+        {
+            output.push(char::from(*next));
+            chars.next();
+        } else {
+            output.push(ch);
+        }
+    }
+    output
+}
+
+fn validate_link_destination(target: &str, where_label: &str) -> Result<()> {
+    let target = target.trim();
+    let target = target
+        .strip_prefix('<')
+        .and_then(|s| s.strip_suffix('>'))
+        .unwrap_or(target)
+        .trim();
+    let target = unescape_markdown_destination(target);
+    if let Some(scheme) = uri_scheme(&target) {
+        match scheme.to_ascii_lowercase().as_str() {
+            "http" | "https" => validate_http_url(&target, where_label)?,
+            "mailto" => {}
+            _ => {
+                return Err(Error::Input(format!(
+                    "{where_label}：命中不允许的链接协议规则；请修改该字段后重试"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn markdown_destination_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut end = start;
+    if bytes.get(start) == Some(&b'<') {
+        end += 1;
+        while end < bytes.len() {
+            match bytes[end] {
+                b'\n' | b'\r' => return None,
+                b'>' => return Some(end + 1),
+                b'\\'
+                    if bytes
+                        .get(end + 1)
+                        .is_some_and(|b| !matches!(b, b'\n' | b'\r')) =>
+                {
+                    end += 2
+                }
+                _ => end += 1,
+            }
+        }
+        return None;
+    }
+    let mut depth = 0;
+    while end < bytes.len() && !bytes[end].is_ascii_whitespace() {
+        match bytes[end] {
+            b'\\' if end + 1 < bytes.len() => end += 2,
+            b'(' => {
+                depth += 1;
+                end += 1;
+            }
+            b')' if depth == 0 => break,
+            b')' => {
+                depth -= 1;
+                end += 1;
+            }
+            _ => end += 1,
+        }
+    }
+    (end > start).then_some(end)
+}
+
 fn validate_markdown_links(text: &str, where_label: &str) -> Result<()> {
     let bytes = text.as_bytes();
     let mut i = 0;
-    while i + 2 < bytes.len() {
-        if bytes[i] == b']' && bytes[i + 1] == b'(' {
-            let start = i + 2;
-            let mut end = start;
-            while end < bytes.len() && bytes[end] != b')' && !bytes[end].is_ascii_whitespace() {
-                end += 1;
+    while i + 1 < bytes.len() {
+        if bytes[i..].starts_with(b"](") {
+            let mut start = i + 2;
+            while start < bytes.len() && bytes[start].is_ascii_whitespace() {
+                start += 1;
             }
-            if end > start {
-                let target = text[start..end].trim_matches(|c| c == '<' || c == '>');
-                if let Some((scheme, _)) = target.split_once(':')
-                    && !scheme.is_empty()
-                    && scheme.as_bytes()[0].is_ascii_alphabetic()
-                    && scheme
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+            if let Some(end) = markdown_destination_end(bytes, start) {
+                validate_link_destination(&text[start..end], where_label)?;
+                i += 2;
+                continue;
+            }
+        }
+        i += 1;
+    }
+
+    let mut lines = text.lines().peekable();
+    while let Some(line) = lines.next() {
+        let bytes = line.as_bytes();
+        let indent = bytes.iter().take_while(|b| **b == b' ').count();
+        if indent > 3 || bytes.get(indent) != Some(&b'[') {
+            continue;
+        }
+        let label_start = indent + 1;
+        let mut end = label_start;
+        while end < bytes.len() && bytes[end] != b']' {
+            end += if bytes[end] == b'\\' && end + 1 < bytes.len() {
+                2
+            } else {
+                1
+            };
+        }
+        if end == label_start || !bytes.get(end..).is_some_and(|s| s.starts_with(b"]:")) {
+            continue;
+        }
+        let mut destination = line[end + 2..].trim_start_matches([' ', '\t']);
+        if destination.is_empty() {
+            destination = lines
+                .peek()
+                .copied()
+                .unwrap_or("")
+                .trim_start_matches([' ', '\t']);
+        }
+        let end = if destination.starts_with('<') {
+            markdown_destination_end(destination.as_bytes(), 0)
+        } else {
+            Some(
+                destination
+                    .bytes()
+                    .position(|b| b.is_ascii_whitespace())
+                    .unwrap_or(destination.len()),
+            )
+        };
+        if let Some(end) = end {
+            validate_link_destination(&destination[..end], where_label)?;
+        }
+    }
+
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'<'
+            && let Some(end) = markdown_destination_end(bytes, i)
+        {
+            let target = &text[i + 1..end - 1];
+            if let Some(scheme) = uri_scheme(target) {
+                let is_autolink = (2..=32).contains(&scheme.len())
+                    && !target.bytes().any(|b| {
+                        b.is_ascii_whitespace() || b.is_ascii_control() || matches!(b, b'<' | b'>')
+                    });
+                // HTTP angle targets can contain spaces; inspect the whole query, not just its prefix.
+                if is_autolink
+                    || scheme.eq_ignore_ascii_case("http")
+                    || scheme.eq_ignore_ascii_case("https")
                 {
-                    let lower = scheme.to_ascii_lowercase();
-                    if !matches!(lower.as_str(), "http" | "https" | "mailto") {
-                        return Err(Error::Input(format!(
-                            "{where_label}：命中不允许的链接协议规则；请修改该字段后重试"
-                        )));
-                    }
+                    validate_link_destination(target, where_label)?;
                 }
             }
-            i = end;
-        } else {
-            i += 1;
         }
+        i += 1;
     }
     Ok(())
 }
@@ -606,6 +768,127 @@ pub fn public_markdown(deck: &Deck) -> Result<String> {
 mod tests {
     use super::*;
     use crate::model::{Brief, Evidence, Framing, Narrator};
+
+    #[test]
+    fn encoded_query_keys_cannot_hide_authentication_information() {
+        for url in [
+            "https://example.com/doc?%74oken=synthetic-secret",
+            "https://example.com/doc?%54OKEN=synthetic-secret",
+            "https://example.com/doc?%61pi%5fkey=synthetic-secret",
+            "https://example.com/doc?access_%74oken=synthetic-secret",
+        ] {
+            let message = validate_public_text(url, "refs").unwrap_err().to_string();
+            assert!(message.contains("认证信息"));
+            assert!(!message.contains(url));
+            assert!(!message.contains("synthetic-secret"));
+        }
+        assert!(
+            validate_public_text("https://example.com/doc?page=2&%71=overview", "refs").is_ok()
+        );
+        assert_eq!(
+            percent_decode_query_component("a+b%5fc%ZZ%4%"),
+            "a b_c%ZZ%4%"
+        );
+        assert_eq!(percent_decode_query_component("%E4%B8%AD%ff"), "中�");
+    }
+
+    #[test]
+    fn markdown_destinations_validate_all_supported_link_forms_without_echoing() {
+        for bad in [
+            "[资料]( javascript:alert(1))",
+            "[资料](\n  javascript:alert(1))",
+            "[资料](\t\r\n  javascript:alert(1))",
+            "[资料](<javascript:alert(1)>)",
+            r#"[资料]( <data:text/html,hi> "title")"#,
+            "[source]: javascript:alert(1)",
+            r#"  [source]: <javascript:alert(1)> "t""#,
+            "[source]:\n  vbscript:msgbox(1)",
+            "[source]:\r\n\t<javascript:alert(1)>",
+            "<javascript:alert(1)>",
+            "<data:text/html,hi>",
+            "比较 < 10 与 <javascript:alert(1)>",
+            "[ok](https://example.com/a(b)c) [bad](javascript:alert(1))",
+            r"![image](https://example.com/a\)b) [bad](javascript:alert(1))",
+            r"[source\]label]: javascript:alert(1)",
+        ] {
+            let message = validate_public_text(bad, "refs").unwrap_err().to_string();
+            assert!(message.contains("不允许的链接协议"), "{bad:?}: {message}");
+            for hidden in [
+                bad,
+                "javascript:",
+                "data:text",
+                "vbscript:",
+                "alert(1)",
+                "msgbox(1)",
+            ] {
+                assert!(!message.contains(hidden));
+            }
+        }
+        for bad in [
+            "<https://example.com/a b?%74oken=1>",
+            "[资料](<https://example.com/a b?%74oken=1>)",
+            "[source]: <https://example.com/a b?%74oken=1>",
+            "[source]:\n <https://example.com/a b?%74oken=1>",
+            "[source]: https://example.com/a)?%74oken=1",
+        ] {
+            let message = validate_public_text(bad, "refs").unwrap_err().to_string();
+            assert!(message.contains("认证信息"));
+            assert!(!message.contains("example.com"));
+            assert!(!message.contains("%74oken"));
+        }
+        for good in [
+            r#"[文档]( https://example.com/docs?page=2 "docs")"#,
+            "[ref]: https://example.com/report",
+            "   [ref]:\n  <https://example.com/report> \"title\"",
+            "[备注]: 本页数据来自 2026 Q3 公开财报",
+            "[时间]: 12:30",
+            "<https://example.com>",
+            "<mailto:team@example.com>",
+            "<team@example.com>",
+            "收入增长 <15% 且成本 <20%",
+            "< 10% 与 <a> 及 a<b",
+            "[文档](https://example.com/a(b)c)",
+            r"[文档](https://example.com/a\)b)",
+        ] {
+            assert!(validate_public_text(good, "refs").is_ok(), "{good:?}");
+        }
+    }
+
+    #[test]
+    fn markdown_nested_destinations_cannot_hide_disallowed_schemes() {
+        for bad in [
+            "a]([inner](custom:demo))",
+            "<https://example.com/<custom:demo>>",
+        ] {
+            let message = validate_public_text(bad, "refs").unwrap_err().to_string();
+            assert!(message.contains("不允许的链接协议"));
+            assert!(!message.contains(bad));
+            assert!(!message.contains("custom:demo"));
+        }
+    }
+
+    #[test]
+    fn markdown_escaped_destinations_are_validated_without_echoing() {
+        for bad in [r"[资料](custom\:demo)", r"[source]: custom\:demo"] {
+            let message = validate_public_text(bad, "refs").unwrap_err().to_string();
+            assert!(message.contains("不允许的链接协议"));
+            for hidden in [bad, r"custom\:demo", "custom:demo"] {
+                assert!(!message.contains(hidden));
+            }
+        }
+        let bad = r"[资料](https\://example.com/doc?%74oken=1)";
+        let message = validate_public_text(bad, "refs").unwrap_err().to_string();
+        assert!(message.contains("认证信息"));
+        for hidden in [bad, "example.com", "%74oken"] {
+            assert!(!message.contains(hidden));
+        }
+        for good in [
+            r"[文档](https://example.com/a\)b)",
+            r"[文档](https://example.com/path\:v1)",
+        ] {
+            assert!(validate_public_text(good, "refs").is_ok(), "{good:?}");
+        }
+    }
 
     #[test]
     fn markdown_includes_v7_decision_framing_and_page_argument_fields() {

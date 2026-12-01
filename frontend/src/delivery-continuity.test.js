@@ -30,6 +30,7 @@ const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { safeExportFilename } = await import('./api.js');
 const { default: App } = await import('./App.jsx');
+const { groupDeliveryWarnings } = await import('./components/scenes/DeliveryView.jsx');
 const { DeckMasterProvider, useDeckMaster } = await import('./context/DeckMasterContext.jsx');
 
 function sampleWorkspace(workspaceId = 'ws-demo-0001') {
@@ -593,4 +594,48 @@ test('delivery view groups repeated shared_layout warnings into one item and col
   const more = warningPanel.querySelector('details.warning-pages-more');
   assert.ok(more);
   assert.ok(more.querySelector('summary').textContent.includes('展开其余 3 页'));
+});
+
+
+test('shared layout grouping preserves explicit identities and independent legacy page lists', () => {
+  const message = '共有 3 页共用同一题头';
+  const warnings = [1, 4, 2, 5, 3, 6].map(id => ({
+    code: 'shared_layout', group: id <= 3 ? 1 : 2, page_id: `p${id}`, message,
+  }));
+  assert.deepEqual(groupDeliveryWarnings(warnings).map(item => item.pages), [['p1', 'p2', 'p3'], ['p4', 'p5', 'p6']]);
+  const legacy = [
+    { code: 'shared_layout', pages: ['p1', 'p2', 'p3'], message },
+    { code: 'shared_layout', pages: ['p4', 'p5', 'p6'], message },
+  ];
+  assert.deepEqual(groupDeliveryWarnings(legacy), legacy);
+  assert.deepEqual(groupDeliveryWarnings([
+    { code: 'shared_layout', group: 'first', page_id: 'p1', message },
+    { code: 'shared_layout', group: 'first', page_id: 'p2', message },
+    { code: 'shared_layout', page_id: 'p3', message },
+  ]).map(item => item.pages), [['p1', 'p2'], ['p3']]);
+});
+
+test('delivery view keeps two three-page header groups separate even with identical warning messages', async () => {
+  const ws = sampleWorkspace();
+  const template = ws.deck.pages[0];
+  ws.deck.pages = Array.from({ length: 6 }, (_, index) => ({
+    ...structuredClone(template), id: `p${index + 1}`,
+  }));
+  const warnings = [1, 4, 2, 5, 3, 6].map(id => ({
+    level: 'warning', code: 'shared_layout', group: id <= 3 ? 1 : 2,
+    page_id: `p${id}`, message: '共有 3 页共用同一题头（标题框与第一条 shape 相同）。',
+  }));
+  assert.deepEqual(groupDeliveryWarnings(warnings).map(item => item.pages), [['p1', 'p2', 'p3'], ['p4', 'p5', 'p6']]);
+  globalThis.fetch = async (url) => String(url).startsWith('/api/builds/')
+    ? Response.json({ ...structuredClone(sampleBuildDetail), warnings })
+    : Response.json(structuredClone(ws));
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(App))); });
+  await act(async () => { document.querySelector('#nav-delivery').click(); });
+  const items = [...document.querySelectorAll('[aria-label="交付警告"] ul > li')];
+  assert.equal(items.length, 2);
+  assert.deepEqual(items.map(item => [...item.querySelectorAll('button')].map(button => button.textContent)), [
+    ['查看第 01 页', '查看第 02 页', '查看第 03 页'],
+    ['查看第 04 页', '查看第 05 页', '查看第 06 页'],
+  ]);
 });
