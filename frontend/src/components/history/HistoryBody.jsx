@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatTimestamp } from '../../api.js';
 import { briefFields, framingFields, pageFields, contentFields, authorPage } from '../../historyDiff.js';
 
 const labels = {
@@ -42,7 +43,7 @@ export function HistoryValue({ value, plain = false, fieldLabels = labels }) {
 }
 
 export function SnapshotMeta({ version, meta, label }) {
-  return <header><h3>{label} · 版本 {version}</h3>{meta?.created_at && <p>{meta.created_at}</p>}{meta?.summary && <p className="s4-wrap">{meta.summary}</p>}</header>;
+  return <header><h3>{label} · 版本 {version}</h3>{meta?.created_at && <p className="muted"><time dateTime={meta.created_at} title={meta.created_at}>{formatTimestamp(meta.created_at)}</time></p>}{meta?.summary && <p className="s4-wrap">{meta.summary}</p>}</header>;
 }
 
 export default function HistoryBody({ deck }) {

@@ -319,3 +319,11 @@ export const getRun = (id, scope) => request(`/api/runs/${id}`, scoped(scope));
 export function mergeById(recent = [], older = []) {
   return [...new Map([...older, ...recent].map(item => [item.id, item])).values()].sort((a, b) => b.id - a.id);
 }
+
+export function formatTimestamp(value) {
+  if (!value || typeof value !== 'string') return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = n => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
