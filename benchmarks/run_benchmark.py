@@ -11,8 +11,10 @@ import argparse
 from collections import Counter
 from datetime import datetime, timezone
 import hashlib
+import io
 import json
 from pathlib import Path
+import posixpath
 import re
 import statistics
 import sys
@@ -34,6 +36,7 @@ NATIVE_SPEC_PATH = CASES_ROOT / "native-27p" / "spec.json"
 _A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _P_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 _ASVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
+_R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _LOCAL_PATH_PATTERNS = (
     re.compile(r"/Users/[^\s\"']+"),
     re.compile(r"/home/[^\s\"']+"),
@@ -91,6 +94,7 @@ def run_content_suite() -> dict[str, object]:
     results = []
     scanned_files: list[Path] = []
     all_verified = True
+    all_anchors_verified = True
 
     for case_name in CONTENT_CASES:
         case_dir = (CASES_ROOT / case_name).resolve()
@@ -122,6 +126,40 @@ def run_content_suite() -> dict[str, object]:
 
         if not case_ok:
             all_verified = False
+
+        material_path = (case_dir / "material.md").resolve()
+        material = (
+            material_path.read_text(encoding="utf-8")
+            if material_path.is_relative_to(case_dir) and material_path.is_file()
+            else ""
+        )
+        anchors = manifest.get("evaluation_anchors") or {}
+        missing_anchors: dict[str, list[str]] = {}
+        for key in ("required_hard_gaps", "forbidden_internal_notes"):
+            values = anchors.get(key)
+            if not isinstance(values, list) or not values:
+                missing_anchors[key] = ["必须为非空列表"]
+                continue
+            missing = [
+                value if isinstance(value, str) else repr(value)
+                for value in values
+                if not isinstance(value, str) or not value.strip() or value not in material
+            ]
+            if missing:
+                missing_anchors[key] = missing
+
+        template = anchors.get("blind_review_template")
+        template_ok = False
+        if isinstance(template, str) and template.strip() and not Path(template).is_absolute():
+            template_path = (case_dir / template).resolve()
+            template_ok = (
+                template_path.is_relative_to(BENCHMARKS_ROOT.resolve())
+                and template_path.is_file()
+            )
+        if not template_ok:
+            missing_anchors["blind_review_template"] = [str(template)]
+        anchors_verified = not missing_anchors
+        all_anchors_verified = all_anchors_verified and anchors_verified
         results.append(
             {
                 "case_id": manifest["case_id"],
@@ -129,6 +167,8 @@ def run_content_suite() -> dict[str, object]:
                 "task_type": manifest.get("task_type", ""),
                 "expected_page_count": manifest.get("expected_page_count", 0),
                 "sha_verified": case_ok,
+                "anchors_verified": anchors_verified,
+                "missing_anchors": missing_anchors,
                 "files": file_checks,
             }
         )
@@ -137,8 +177,9 @@ def run_content_suite() -> dict[str, object]:
     return {
         "cases": results,
         "all_sha_verified": all_verified,
+        "all_anchors_verified": all_anchors_verified,
         "local_path_leaks": local_path_hits,
-        "passed": all_verified and not local_path_hits,
+        "passed": all_verified and all_anchors_verified and not local_path_hits,
     }
 
 
@@ -261,23 +302,14 @@ def _draw_synthetic_scene(
         draw.rounded_rectangle([bx0, by0, bx0 + 22, y + h - 32], radius=4, fill=_hex_rgb(color))
 
 
-def _header_accent_op(variant: int, palette: dict[str, str]) -> tuple[dict[str, object], list[int]]:
-    """Return unique header accent shape and title bbox so shared_layout stays 0."""
-    x_offset = 44 + (variant % 6) * 5
-    title_w = 1120 - (variant % 7) * 8
-    accent_types = ("rect", "roundRect", "chevron", "homePlate", "parallelogram", "hexagon")
-    shape_type = accent_types[variant % len(accent_types)]
-    accent_w = 14 + (variant % 5) * 4
-    accent_h = 42 + (variant % 4) * 3
-    accent_y = 32 + (variant % 3) * 2
-    accent_color = palette["primary"] if variant % 2 == 0 else palette["teal"]
+def _header_accent_op(palette: dict[str, str]) -> tuple[dict[str, object], list[int]]:
     accent_op = {
         "op": "shape",
-        "type": shape_type,
-        "bbox": [x_offset, accent_y, accent_w, accent_h],
-        "fill": accent_color,
+        "type": "rect",
+        "bbox": [44, 32, 14, 42],
+        "fill": palette["primary"],
     }
-    title_bbox = [x_offset + accent_w + 14, accent_y - 2, title_w, 46]
+    title_bbox = [72, 30, 1120, 46]
     return accent_op, title_bbox
 
 
@@ -345,7 +377,7 @@ def _build_page_plan(
         for atom in atoms
     }
 
-    accent_op, title_bbox = _header_accent_op(spec_page["header_variant"], palette)
+    accent_op, title_bbox = _header_accent_op(palette)
     ops: list[dict[str, object]] = [accent_op]
     omitted: list[dict[str, str]] = []
     scene_box: list[int] | None = None
@@ -830,32 +862,99 @@ def _shared_layout_warned_pages(plans: list[dict[str, object]]) -> list[str]:
     return sorted(warned)
 
 
+def _image_fingerprint(source: Path | io.BytesIO) -> tuple[int, int, str]:
+    # Sanitization may rewrite PNG metadata without changing any pixels.
+    with Image.open(source) as image:
+        return image.width, image.height, hashlib.sha256(image.convert("RGBA").tobytes()).hexdigest()
+
+
+def _part_relationships(archive: zipfile.ZipFile, part_name: str) -> dict[str, str]:
+    directory, filename = posixpath.split(part_name)
+    rels_name = posixpath.join(directory, "_rels", filename + ".rels")
+    if rels_name not in archive.namelist():
+        return {}
+    root = etree.fromstring(archive.read(rels_name))
+    targets = {}
+    for rel in root:
+        if rel.get("TargetMode") == "External":
+            continue
+        target = rel.get("Target", "")
+        targets[rel.get("Id")] = posixpath.normpath(
+            target.lstrip("/") if target.startswith("/") else posixpath.join(directory, target)
+        )
+    return targets
+
+
 def _audit_pptx_xml(
     pptx_path: Path,
-    planned_counts: dict[str, int],
+    planned_pages: list[dict[str, object]],
     allowed_colors: set[str],
     allowed_fonts: set[str],
 ) -> dict[str, object]:
     icons_emitted_svg = 0
-    total_pics = 0
+    invalid_icon_media = 0
+    cropped_images_emitted = 0
+    unmatched_raster_images = 0
     tables_emitted = 0
     emitted_colors: set[str] = set()
     emitted_fonts: set[str] = set()
     slide_count = 0
 
     with zipfile.ZipFile(pptx_path) as archive:
-        slide_names = sorted(
-            name
-            for name in archive.namelist()
-            if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)
-        )
+        members = set(archive.namelist())
+        if "ppt/presentation.xml" in members:
+            presentation = etree.fromstring(archive.read("ppt/presentation.xml"))
+            relationships = _part_relationships(archive, "ppt/presentation.xml")
+            slide_names = [
+                relationships[slide_id.get(f"{{{_R_NS}}}id")]
+                for slide_id in presentation.findall(f"{{{_P_NS}}}sldIdLst/{{{_P_NS}}}sldId")
+            ]
+        else:
+            slide_names = sorted(
+                (name for name in members if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)),
+                key=lambda name: int(re.search(r"slide(\d+)\.xml$", name).group(1)),
+            )
         slide_count = len(slide_names)
-        for name in slide_names:
+        for index, name in enumerate(slide_names):
             root = etree.fromstring(archive.read(name))
-            slide_pics = root.findall(f".//{{{_P_NS}}}pic")
-            slide_svgs = root.findall(f".//{{{_ASVG_NS}}}svgBlip")
-            total_pics += len(slide_pics)
-            icons_emitted_svg += len(slide_svgs)
+            relationships = _part_relationships(archive, name)
+            expected_crops = Counter(
+                planned_pages[index]["cropped_images"] if index < len(planned_pages) else []
+            )
+            for pic in root.findall(f".//{{{_P_NS}}}pic"):
+                svg = pic.find(f".//{{{_ASVG_NS}}}svgBlip")
+                blip = svg if svg is not None else pic.find(f".//{{{_A_NS}}}blip")
+                media_name = (
+                    relationships.get(blip.get(f"{{{_R_NS}}}embed"), "")
+                    if blip is not None else ""
+                )
+                media = (
+                    archive.read(media_name)
+                    if media_name.startswith("ppt/media/") and media_name in members
+                    else None
+                )
+                if svg is not None:
+                    svg_data = media.lstrip() if media is not None else b""
+                    if media is not None and (
+                        media_name.lower().endswith(".svg")
+                        or svg_data.startswith(b"<svg")
+                        or (svg_data.startswith(b"<?xml") and b"<svg" in svg_data)
+                    ):
+                        icons_emitted_svg += 1
+                    else:
+                        invalid_icon_media += 1
+                    continue
+                fingerprint = None
+                if media is not None:
+                    try:
+                        fingerprint = _image_fingerprint(io.BytesIO(media))
+                    except (OSError, ValueError):
+                        pass
+                if fingerprint is not None and expected_crops[fingerprint] > 0:
+                    expected_crops[fingerprint] -= 1
+                    cropped_images_emitted += 1
+                else:
+                    unmatched_raster_images += 1
             tables_emitted += len(root.findall(f".//{{{_A_NS}}}tbl"))
 
             for color_el in root.findall(f".//{{{_A_NS}}}srgbClr"):
@@ -869,13 +968,12 @@ def _audit_pptx_xml(
                     if face:
                         emitted_fonts.add(face)
 
-    cropped_images_emitted = max(0, total_pics - icons_emitted_svg)
     unexpected_colors = sorted(emitted_colors - allowed_colors)
     unexpected_fonts = sorted(emitted_fonts - allowed_fonts)
 
-    icons_planned = planned_counts["icons"]
-    crops_planned = planned_counts["cropped_images"]
-    tables_planned = planned_counts["tables"]
+    icons_planned = sum(page["icons"] for page in planned_pages)
+    crops_planned = sum(len(page["cropped_images"]) for page in planned_pages)
+    tables_planned = sum(page["tables"] for page in planned_pages)
     total_visual_planned = icons_planned + crops_planned + tables_planned
     total_visual_emitted = icons_emitted_svg + cropped_images_emitted + tables_emitted
 
@@ -884,9 +982,11 @@ def _audit_pptx_xml(
         "object_counts": {
             "icons_planned": icons_planned,
             "icons_emitted_svg": icons_emitted_svg,
+            "invalid_icon_media": invalid_icon_media,
             "icon_count_ratio": round(icons_emitted_svg / icons_planned, 4) if icons_planned else 1.0,
             "cropped_images_planned": crops_planned,
             "cropped_images_emitted": cropped_images_emitted,
+            "unmatched_raster_images": unmatched_raster_images,
             "cropped_image_count_ratio": (
                 round(cropped_images_emitted / crops_planned, 4) if crops_planned else 1.0
             ),
@@ -904,7 +1004,8 @@ def _audit_pptx_xml(
             "declared_fonts": sorted(allowed_fonts),
             "emitted_fonts": sorted(emitted_fonts),
             "unexpected_fonts": unexpected_fonts,
-            "has_explicit_fonts": bool(emitted_fonts),
+            "has_any_explicit_font": bool(emitted_fonts),
+            "font_check_scope": "document_level_presence_and_declared_set_only",
             "missing_declared_fonts": sorted(allowed_fonts - emitted_fonts),
             "all_emitted_values_declared": not unexpected_colors and not unexpected_fonts,
         },
@@ -932,7 +1033,9 @@ def run_native_27p_suite(
     single_render_ms: list[float] = []
     plan_warnings_counter: Counter[str] = Counter()
     single_render_findings: Counter[str] = Counter()
-    planned_counts = {"icons": 0, "cropped_images": 0, "tables": 0, "text_atoms": 0}
+    single_render_warnings: Counter[str] = Counter()
+    planned_pages = []
+    text_atoms_expected = 0
     archetype_counts: Counter[str] = Counter()
 
     for spec_page in spec["pages"]:
@@ -945,20 +1048,21 @@ def run_native_27p_suite(
         plan_path = page_dir / "plan.json"
         plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-        for op in plan["ops"]:
-            if op["op"] == "icon":
-                planned_counts["icons"] += 1
-            elif op["op"] == "image":
-                planned_counts["cropped_images"] += 1
-            elif op["op"] == "table":
-                planned_counts["tables"] += 1
+        planned_pages.append({
+            "icons": sum(op["op"] == "icon" for op in plan["ops"]),
+            "tables": sum(op["op"] == "table" for op in plan["ops"]),
+            "cropped_images": [
+                _image_fingerprint(page_dir / op["file"])
+                for op in plan["ops"] if op["op"] == "image"
+            ],
+        })
         omitted_ids = {item["atom_id"] for item in plan.get("omitted", [])}
         expected_atoms = [
             a
             for a in visible_atoms(projection({"id": pid, "content": content, "notes": spec_page["notes"]}))
             if a["atom_id"] not in omitted_ids
         ]
-        planned_counts["text_atoms"] += len(expected_atoms)
+        text_atoms_expected += len(expected_atoms)
 
         page_entry = {
             "id": pid,
@@ -978,8 +1082,10 @@ def run_native_27p_suite(
             rendered = render({"work": str(work_root), "page": page_entry})
             single_render_ms.append((time.perf_counter() - rt0) * 1000.0)
             rendered_report = rendered.get("findings") or {}
-            for finding in [*(rendered_report.get("findings") or []), *(rendered_report.get("warnings") or [])]:
+            for finding in rendered_report.get("findings") or []:
                 single_render_findings[finding.get("code", "unknown")] += 1
+            for warning in rendered_report.get("warnings") or []:
+                single_render_warnings[warning.get("code", "unknown")] += 1
 
         page_jobs.append(page_entry)
         plans.append(plan)
@@ -1005,20 +1111,23 @@ def run_native_27p_suite(
 
     allowed_colors = {_norm_hex(v) for v in palette.values()}
     allowed_fonts = {font}
-    xml_audit = _audit_pptx_xml(pptx_path, planned_counts, allowed_colors, allowed_fonts)
+    xml_audit = _audit_pptx_xml(pptx_path, planned_pages, allowed_colors, allowed_fonts)
 
     missing_atoms = readback_by_code.get("missing_visible_atom", 0)
     counts = xml_audit["object_counts"]
-    counts["text_atoms_expected"] = planned_counts["text_atoms"]
+    counts["text_atoms_expected"] = text_atoms_expected
     counts["text_atoms_missing"] = missing_atoms
     counts["text_atom_coverage_ratio"] = (
-        round((planned_counts["text_atoms"] - missing_atoms) / planned_counts["text_atoms"], 4)
-        if planned_counts["text_atoms"]
+        round((text_atoms_expected - missing_atoms) / text_atoms_expected, 4)
+        if text_atoms_expected
         else 1.0
     )
     counts["svg_png_fallback_warnings"] = assemble_warnings_by_code.get("svg_png_fallback", 0)
     counts["missing_visual_object_findings"] = (
         None if skip_render else single_render_findings.get("missing_visual_object", 0)
+    )
+    counts["missing_visual_object_warnings"] = (
+        None if skip_render else single_render_warnings.get("missing_visual_object", 0)
     )
 
     shared_layout_pages = _shared_layout_warned_pages(plans)
@@ -1029,9 +1138,11 @@ def run_native_27p_suite(
         and findings_report.get("status") == "pass"
         and len(readback_items) == 0
         and all(counts[key] == 1.0 for key in ("icon_count_ratio", "cropped_image_count_ratio", "table_count_ratio"))
-        and (skip_render or counts["svg_png_fallback_warnings"] == 0)
+        and counts["svg_png_fallback_warnings"] == 0
+        and counts["unmatched_raster_images"] == 0
+        and counts["invalid_icon_media"] == 0
         and xml_audit["explicit_value_sets"]["all_emitted_values_declared"]
-        and xml_audit["explicit_value_sets"]["has_explicit_fonts"]
+        and xml_audit["explicit_value_sets"]["has_any_explicit_font"]
     )
 
     return {
@@ -1040,9 +1151,11 @@ def run_native_27p_suite(
         "render_mode": "skip_render" if skip_render else "full_render",
         "measurement_scope": {
             "object_identity_and_attributes": "not_assessed",
+            "cropped_image_matching": "per_page_one_to_one_rgba_pixel_fingerprints",
+            "font_check_scope": "document_level_presence_and_declared_set_only",
             "source_text_and_icons_drawn": False,
             "visual_diff_masks_table_bboxes": True,
-            "header_variants": "scripted",
+            "header_layout": "uniform_grid_unscripted_shared_layout_observed",
             "host_output_quality": "not_assessed",
             "visual_warnings_and_layout": "observations_only",
         },
