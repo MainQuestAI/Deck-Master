@@ -2,13 +2,15 @@
 
 ## Unreleased
 
-## 2.0.0 — 2026-12-01
+## 2.0.0 — preparation record, 2026-12-01
 
 See [2.0.0 release notes](docs/releases/2.0.0.md) for full details, layered
 verification records (mechanism / real tools / real Host / unexecuted items),
 and the open-issue triage list. Rust `deck`, `deck-tools`, and WebUI source
-versions are `2.0.0`; tag `v2.0.0` and GitHub Release prebuilt bundles follow
-separately after merge and explicit maintainer authorization. Preparation baseline:
+versions are `2.0.0`. The authorized prerelease source tag is `2.0.0-pre`,
+to be created after this PR merges; it does not trigger the `v*` release workflow.
+The final `v2.0.0` tag and GitHub Release bundles require separate maintainer
+authorization. Preparation baseline:
 `origin/main@92d4cbf1` (2026-12-01).
 
 - **Rust 核心与合同重构（W1）**：`ops` 按领域拆分为独立模块并引入强类型状态枚举（#363）；SQLite 开启 WAL 模式并确保单调材料/块 ID；引入显式 `BasisInput`（`img-v2` / `svg-v3`）黄金哈希合同与不可读前缀兜底（#365）；统一错误模型与 v2 退出码 `0/2/3/4/5/6/7` + `--error-format json`（#366）；`run start` 强校验收敛至本次目标页字段并将缺失框架项改为 `warnings`，`run call` 写事务内增加依据守卫（#367）；`GET /api/deck` 支持 `ETag`/`304` 轮询与分页，`/api/files/{sha}` 支持不可变缓存（#368）。

@@ -1,6 +1,6 @@
 # Contributing
 
-Contributions to Deck Master 1.x are welcome when they keep the local-first
+Contributions to Deck Master are welcome when they keep the local-first
 workflow reliable, verifiable, and clear for outside users. The project is
 licensed under [Apache-2.0](LICENSE); commits require the DCO sign-off below.
 Use the [support guide](SUPPORT.md) and structured Issue forms for bugs, content

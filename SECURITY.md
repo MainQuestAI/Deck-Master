@@ -2,7 +2,7 @@
 
 ## Supported Status
 
-Security fixes target the current 1.x release line on a best-effort basis.
+Security fixes target the latest published release line on a best-effort basis.
 There is no promised response SLA or independent security certification.
 
 ## Reporting
@@ -32,11 +32,11 @@ Current boundaries:
 
 1. No hosted multi-tenant service is included.
 2. No production credentials should be committed or pasted into issues.
-3. Workbench writes require a per-server token and same-origin checks; reads are available on loopback.
+3. The server validates Host and Origin. API writes also require the current `X-Deck-Workspace` identity to prevent writes to a different project.
 4. The server binds to `127.0.0.1`. Do not expose or reverse-proxy it as an internet service.
-5. The local write token is not a remote-user or tenant authentication system.
+5. Workspace identity is not a secret or a remote-user authentication system; the service has no login or tenant accounts.
 6. External Hosts, model accounts and image tools have their own access and data-handling policies. Install them separately and share only material you are authorized to process.
-7. Native independent review owns an ephemeral read-only Codex session and uses exact result/receipt bindings. It does not introduce a general JSON-signing endpoint or a new credential store.
+7. Model execution and independent review run in the external Host. Deck Master stores review records; it does not host model sessions or certify reviewer independence.
 
 ## Do Not Report As Vulnerabilities
 

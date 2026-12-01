@@ -30,7 +30,8 @@ content planning, editable native/SVG PPTX production, review and revision throu
 `deck` CLI and a local Web UI. See the [capability boundaries](#capability-boundaries)
 for current implementation limits and the [roadmap](ROADMAP.md) for the 2.0 release track.
 
-**Source version:** `2.0.0` (latest published GitHub Release tag remains `v1.1.4` until `v2.0.0` is tagged).
+**Source version:** `2.0.0`. Published versions and available bundles are listed in
+[GitHub Releases](https://github.com/MainQuestAI/Deck-Master/releases).
 Source version, built artifacts, an active install and a published GitHub
 Release are separate facts. Start with the
 [installation and first-run guide](docs/getting-started.md). See
@@ -56,10 +57,10 @@ use Python 3.11 or 3.12 (3.12 in CI and in `scripts/install.sh`). Package
 metadata for `deck-tools` allows 3.13 and excludes 3.14.
 
 From a source checkout. This is the default: `./scripts/install.sh` builds
-from this repository (`--from-source`). The published GitHub Release `v1.1.4`
-has no prebuilt assets, so the script does not download one. Rust and Node
-are required for this default and for local development. A prebuilt
-`--archive` does not need them; a remote archive URL also requires `--sha256`.
+from this repository (`--from-source`) and does not download a release. Rust
+and Node are required for this default and for local development. If a bundle
+is available for your release and platform, use `--archive` or `--version`
+with `--sha256`; prebuilt installation does not need Rust or Node.
 
 ```bash
 ./scripts/install.sh

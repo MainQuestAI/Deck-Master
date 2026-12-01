@@ -1,14 +1,15 @@
 # Release notes
 
-The 2.0.0 notes accompany the release-preparation PR. Tag `v2.0.0`, the GitHub
-Release, and prebuilt binary bundles follow separately after merge and explicit
-maintainer authorization. Source versions and release notes do not imply PyPI
-publication. Check [GitHub Releases](https://github.com/MainQuestAI/Deck-Master/releases)
-for published assets.
+The 2.0.0 notes record release preparation on 2026-12-01. The authorized
+prerelease source tag is `2.0.0-pre`, to be created after the PR merges; it does
+not trigger the `v*` release workflow. The final `v2.0.0` tag and prebuilt
+bundles require separate maintainer authorization. Source versions and release
+notes do not imply PyPI publication. Check
+[GitHub Releases](https://github.com/MainQuestAI/Deck-Master/releases) for published assets.
 
-| Version | Date | Record |
+| Version | Record date | Record |
 | --- | --- | --- |
-| 2.0.0 | 2026-12-01 | [2.0.0.md](2.0.0.md) — release-PR notes; tag `v2.0.0` and prebuilt bundles follow separately |
+| 2.0.0 | 2026-12-01 | [2.0.0.md](2.0.0.md) — preparation record; authorized source tag `2.0.0-pre`; final `v2.0.0` and bundles follow separately |
 | 1.1.4 | 2026-11-26 | [1.1.4.md](1.1.4.md) — tag `v1.1.4` |
 | 1.1.3 | 2026-11-12 | [1.1.3.md](1.1.3.md) — tag `v1.1.3` |
 | 1.1.2 | 2026-11-09 | [1.1.2.md](1.1.2.md) — tag `v1.1.2` |
