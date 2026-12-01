@@ -2,14 +2,16 @@
 
 Deck Master 的现行架构与合同以 [AGENTS.md](AGENTS.md) 和 [v2 架构与实现合同](docs/specs/rust-rebuild/README.md) 为准。本文记录 2.0 演进主线；包版本、已合入代码与公开 GitHub Release 分别核验，已发布版本以 [GitHub Releases](https://github.com/MainQuestAI/Deck-Master/releases) 和 [CHANGELOG.md](CHANGELOG.md) 为准。
 
-## 当前主线：Deck Master 2.0
+## 当前主线：Deck Master 2.0（2026-12-01）
+
+发布准备基线：`origin/main@92d4cbf1`。
 
 | 阶段 | 目标 | 核心交付与状态 |
 | --- | --- | --- |
 | **1.1.4（已发布）** | 稳定加固补丁 | 项目格式 7、依据投影、子进程隔离、EXIF 归一、本地 HTTP 安全加固与跨平台修复（见 [1.1.4 说明](docs/releases/1.1.4.md)） |
 | **2.0-α（已合入 `main`）** | 内核清理与纯 Python 原生输出 | `ops` 模块化、统一错误码与 `--error-format json`、`run start` 局部强校验与 `run call` 依据守卫、纯 Python `python-pptx` 原生生成（去除 Node.js 运行时依赖）、native+SVG 混合构建、企业 PPTX 母版主题与一等 CLI（`deck icon search` / `run crop` / `run validate` / `style theme`） |
 | **2.0-β（已合入 `main`）** | WebUI 商业表达闭环 | 格式 7 意图与论证编辑、字段级冲突对照、单页 Host 交接、native 一等对照与带结论采用、构建与当前审阅分列及按 `workspace_id` 隔离的草稿连续性 |
-| **2.0-rc（推进中）** | 分发、文档与质量验收 | 预编译包分发与 `macos-15` CI（已合入）；四角色 Skill 瘦身至 30 KB 与结构测试、v2 合同重写与历史 spec 归档（本阶段）；可复跑合成质量基准与盲评模板、桌面 PowerPoint/WPS 往返验收与 `v2.0.0` 发布（待推进） |
+| **2.0-rc（发版准备中）** | 分发、文档与质量验收 | 预编译包分发与 `macos-15` CI（#380）、四角色 Skill 瘦身与结构测试（#391）、v2 合同重写与历史 spec 归档（#394/#393）、可复跑合成基准与 Q1-A 盲评模板（#395/#404，含 #401）、工作区/原生输出/交付连续性审计修复（#400）、`main` push 在途 CI 保留（#402）、退出码与 CLI/HTTP 保存冲突合同对齐（#403）及 `2.0.0` 发版说明（[2.0.0 说明](docs/releases/2.0.0.md)）已同步；#404 将零 SVG 备用图失败、逐页 RGBA 裁图匹配、F1/F2 原文锚点校验接入基准，移除页眉抖动并拆清视觉告警渠道与文档级字体范围；待真实工具与洁净安装复跑、独立 Q1-A 盲评、PowerPoint/WPS 实机往返复核与老板批复后打 `v2.0.0` 标签发布 |
 
 ## 明确不做（长期边界）
 
