@@ -30,7 +30,7 @@ const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { safeExportFilename } = await import('./api.js');
 const { default: App } = await import('./App.jsx');
-const { DeckMasterProvider } = await import('./context/DeckMasterContext.jsx');
+const { DeckMasterProvider, useDeckMaster } = await import('./context/DeckMasterContext.jsx');
 
 function sampleWorkspace(workspaceId = 'ws-demo-0001') {
   return {
@@ -349,4 +349,200 @@ test('page reader uploads PNG original image and switches immediately to origina
   });
   const jpgPost = calls.filter(call => call.method === 'POST' && call.url === '/api/pages/p1/image').at(-1);
   assert.equal(jpgPost.headers['Content-Type'], 'image/jpeg');
+});
+
+test('switching workspaces preserves A drafts and discards A late build state at every version ordering', async () => {
+  for (const version of [1, 5, 9]) {
+    let context;
+    function Probe() { context = useDeckMaster(); return null; }
+    let ws = sampleWorkspace(`a-${version}`);
+    let finishBuild;
+    globalThis.fetch = async (url, options = {}) => {
+      if (url === '/api/build') {
+        assert.equal(options.headers['X-Deck-Workspace'], `a-${version}`);
+        return new Promise(resolve => { finishBuild = resolve; });
+      }
+      return Response.json(structuredClone(ws));
+    };
+    root = createRoot(document.getElementById('root'));
+    await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(Probe))); });
+    await act(async () => { context.editPage('p1'); });
+    await act(async () => { context.updateDraft({ ...context.drafts.p1.page, notes: 'A 未保存的讲稿' }); });
+    let pending;
+    await act(async () => { pending = context.build(); });
+    ws = sampleWorkspace(`b-${version}`);
+    ws.version = version;
+    await act(async () => { await context.refresh(); });
+    assert.equal(context.workspace.workspace_id, `b-${version}`);
+    assert.deepEqual(context.drafts, {});
+    assert.equal(context.currentPage, null);
+    assert.equal(context.comparison, null);
+    assert.equal(context.downloadSnapshot, null);
+    assert.match(sessionStorage.getItem(`deck-master-drafts:a-${version}`), /A 未保存的讲稿/);
+    assert.equal(sessionStorage.getItem(`deck-master-drafts:b-${version}`), null);
+    await act(async () => { finishBuild(Response.json({ id: 99 })); await pending; });
+    assert.equal(context.downloadSnapshot, null);
+    assert.equal(context.toast, null);
+    await act(async () => { root.unmount(); });
+    root = null;
+  }
+});
+
+test('reopening a clean page reads Host edits while a dirty draft survives refresh', async () => {
+  let context;
+  function Probe() { context = useDeckMaster(); return null; }
+  const ws = sampleWorkspace();
+  globalThis.fetch = async () => Response.json(structuredClone(ws));
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(Probe))); });
+  await act(async () => { context.editPage('p1'); context.closeDrawer(); });
+  ws.version++;
+  ws.deck.pages[0].notes = 'Host 新讲稿';
+  await act(async () => { await context.refresh(); });
+  await act(async () => { context.editPage('p1'); });
+  assert.equal(context.drafts.p1.page.notes, 'Host 新讲稿');
+  await act(async () => { context.updateDraft({ ...context.drafts.p1.page, notes: '作者草稿' }); });
+  ws.version++;
+  ws.deck.pages[0].notes = 'Host 再改稿';
+  await act(async () => { await context.refresh(); });
+  await act(async () => { context.editPage('p1'); });
+  assert.equal(context.drafts.p1.page.notes, '作者草稿');
+});
+
+test('loaded history and run pages survive polling and older runs refresh before comparison', async () => {
+  let context;
+  function Probe() { context = useDeckMaster(); return null; }
+  const ws = sampleWorkspace();
+  ws.history_has_more = true;
+  ws.runs_has_more = true;
+  ws.runs = [{ id: 20, kind: 'image', status: 'done', pages: [] }];
+  const older = { id: 1, kind: 'image', status: 'cancelled', pages: [{ page_id: 'p1', result_file: 'old.png' }] };
+  const requests = [];
+  globalThis.fetch = async url => {
+    requests.push(url);
+    if (url === '/api/versions?before=5') return Response.json({ items: [{ id: 1, summary: '最初版本' }], next_before: null, workspace_id: ws.workspace_id });
+    if (url === '/api/runs?before=20') return Response.json({ items: [older], next_before: null, workspace_id: ws.workspace_id });
+    if (url === '/api/runs/1') return Response.json({ ...older, pages: [{ page_id: 'p1', result_file: 'late.png' }] });
+    return Response.json(structuredClone(ws));
+  };
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(Probe))); });
+  await act(async () => { await context.loadMoreHistory(); await context.loadMoreRuns(); });
+  await act(async () => { await context.refresh(); });
+  assert.deepEqual(context.workspace.history.map(row => row.id), [5, 1]);
+  assert.deepEqual(context.workspace.runs.map(row => row.id), [20, 1]);
+  assert.equal(context.workspace.history_has_more, false);
+  assert.equal(context.workspace.runs_has_more, false);
+  await act(async () => { await context.compareCandidate(older, older.pages[0]); });
+  assert.equal(context.comparison.candidateFile, 'late.png');
+  assert.ok(requests.includes('/api/runs/1'));
+});
+
+test('a content-review-only poll refreshes build detail but preserves the downloaded snapshot', async () => {
+  let context;
+  function Probe() { context = useDeckMaster(); return null; }
+  const ws = sampleWorkspace();
+  let etag = 'one';
+  let count = 0;
+  let detail = structuredClone(sampleBuildDetail);
+  globalThis.fetch = async url => {
+    if (url === '/api/build') return Response.json({ id: 12, content_review: { status: 'unreviewed' } });
+    if (url === '/api/builds/12') { count++; return Response.json(detail); }
+    return Response.json(ws, { headers: { ETag: etag } });
+  };
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(Probe))); });
+  await act(async () => { context.setScene('delivery'); });
+  await act(async () => { await context.build(); });
+  const frozen = context.downloadSnapshot;
+  const before = count;
+  etag = 'two';
+  detail = { ...detail, content_review: { status: 'reviewed', methods: ['human'] } };
+  await act(async () => { await context.refresh(); });
+  assert.equal(context.buildResult.content_review.status, 'reviewed');
+  assert.equal(count, before + 1);
+  assert.equal(context.downloadSnapshot, frozen);
+  assert.equal(frozen.status.content_review.status, 'unreviewed');
+});
+
+test('loaded history and tasks remain complete when new records move the recent window', async () => {
+  let context;
+  function Probe() { context = useDeckMaster(); return null; }
+  const ws = sampleWorkspace();
+  const records = (newest, count) => Array.from({ length: count }, (_, index) => ({ id: newest - index }));
+  const runs = newest => records(newest, 20).map(row => ({ ...row, kind: 'image', status: 'done', pages: [] }));
+  ws.version = 51;
+  ws.history = records(51, 50);
+  ws.history_total = 51;
+  ws.history_has_more = true;
+  ws.runs = runs(21);
+  ws.runs_total = 21;
+  ws.runs_has_more = true;
+  globalThis.fetch = async url => {
+    if (url === '/api/versions?before=2') return Response.json({ items: [{ id: 1 }], next_before: null, workspace_id: ws.workspace_id });
+    if (url === '/api/runs?before=2') return Response.json({ items: [{ id: 1, kind: 'image', status: 'done', pages: [] }], next_before: null, workspace_id: ws.workspace_id });
+    if (url === '/api/versions?before=55') return Response.json({ items: records(54, 50), next_before: 5, workspace_id: ws.workspace_id });
+    if (url === '/api/runs?before=25') return Response.json({ items: [{ id: 24, kind: 'image', status: 'done', pages: [] }], next_before: 24, workspace_id: ws.workspace_id });
+    return Response.json(structuredClone(ws));
+  };
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(Probe))); });
+  await act(async () => { await context.loadMoreHistory(); await context.loadMoreRuns(); });
+  for (const added of [1, 2]) {
+    ws.version = 51 + added;
+    ws.history = records(ws.version, 50);
+    ws.history_total = ws.version;
+    ws.runs = runs(21 + added);
+    ws.runs_total = 21 + added;
+    await act(async () => { await context.refresh(); });
+    assert.deepEqual(context.workspace.history.map(row => row.id), records(ws.version, ws.version).map(row => row.id));
+    assert.deepEqual(context.workspace.runs.map(row => row.id), records(21 + added, 21 + added).map(row => row.id));
+    assert.equal(context.workspace.history_has_more, false);
+    assert.equal(context.workspace.runs_has_more, false);
+  }
+  // If more than a page arrives between polls, the unseen gap remains loadable.
+  ws.version = 104;
+  ws.history = records(104, 50);
+  ws.history_total = 104;
+  ws.runs = runs(44);
+  ws.runs_total = 44;
+  await act(async () => { await context.refresh(); });
+  assert.equal(context.workspace.history_has_more, true);
+  assert.equal(context.workspace.runs_has_more, true);
+  await act(async () => { await context.loadMoreHistory(); await context.loadMoreRuns(); });
+  assert.deepEqual(context.workspace.history.map(row => row.id), records(104, 104).map(row => row.id));
+  assert.deepEqual(context.workspace.runs.map(row => row.id), records(44, 44).map(row => row.id));
+  assert.equal(context.workspace.history_has_more, false);
+  assert.equal(context.workspace.runs_has_more, false);
+});
+
+test('an old open task remains visible with its final state after leaving the recent window', async () => {
+  let context;
+  function Probe() { context = useDeckMaster(); return null; }
+  const ws = sampleWorkspace();
+  const recent = Array.from({ length: 20 }, (_, index) => ({ id: 21 - index, kind: 'image', status: 'done', pages: [] }));
+  const open = { id: 1, kind: 'image', status: 'open', pages: [{ page_id: 'p1', status: 'started' }] };
+  const finished = { ...open, status: 'done', pages: [{ page_id: 'p1', status: 'done', result_file: 'finished.png' }] };
+  ws.runs = [...recent, open];
+  ws.runs_has_more = false;
+  const requests = [];
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push(url);
+    if (url === '/api/runs/1') {
+      assert.equal(options.headers['X-Deck-Workspace'], ws.workspace_id);
+      return Response.json(finished);
+    }
+    return Response.json(structuredClone(ws));
+  };
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(Probe))); });
+  ws.runs = recent;
+  ws.runs_has_more = true;
+  await act(async () => { await context.refresh(); });
+  assert.deepEqual(context.workspace.runs.at(-1), finished);
+  assert.equal(context.workspace.runs.length, 21);
+  assert.equal(requests.filter(url => url === '/api/runs/1').length, 1);
+  await act(async () => { await context.refresh(); });
+  assert.deepEqual(context.workspace.runs.at(-1), finished);
+  assert.equal(requests.filter(url => url === '/api/runs/1').length, 1);
 });

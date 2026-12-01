@@ -218,12 +218,14 @@ def render_deck(pptx_path, output_dir, *, fonts, page_count=None):
     return sorted(output_dir.glob("page-*.png"), key=lambda p: int(p.stem.split("-")[-1]))
 
 
-def readback(pptx_path, pages, expected_pages):
+def readback(pptx_path, pages, expected_pages, *, slide_indices=None):
     ns = DRAWING_NS
     stats = []
     from .compiler.native import notes_records, normalize_notes
 
     actual_notes = notes_records(pptx_path)
+    if slide_indices is not None:
+        actual_notes = [actual_notes[index - 1] for index in slide_indices if index <= len(actual_notes)]
     findings = check_notes_and_count(
         actual_notes,
         [(page["page_id"], page.get("speaker_notes", "")) for page in expected_pages],
@@ -255,7 +257,8 @@ def readback(pptx_path, pages, expected_pages):
                 else target.lstrip("/")
             )
         for index, (source, page) in enumerate(zip(pages, expected_pages), 1):
-            slide_path = slide_paths[index - 1] if index <= len(slide_paths) else ""
+            slide_index = slide_indices[index - 1] if slide_indices is not None else index
+            slide_path = slide_paths[slide_index - 1] if slide_index <= len(slide_paths) else ""
             if slide_path not in z.namelist():
                 findings.append({"page_id": page["page_id"], "code": "missing_slide"})
                 continue

@@ -23,7 +23,9 @@ async function request(path, options = {}, timeout = 15000, read = response => r
       const data = await response.json().catch(() => ({ error: `请求失败（${response.status}），请重试` }));
       throw new ApiError(response.status, data);
     }
-    return await read(response);
+    const result = await read(response);
+    options.signal?.throwIfAborted();
+    return result;
   } catch (error) {
     if (options.signal?.aborted) throw error;
     if (controller.signal.aborted) throw new Error(timeoutMessage);
@@ -34,7 +36,11 @@ async function request(path, options = {}, timeout = 15000, read = response => r
   }
 }
 
-const post = (path, timeout, timeoutMessage) => request(path, { method: 'POST' }, timeout, undefined, timeoutMessage);
+function scoped(scope = {}, headers = {}) {
+  return { signal: scope.signal, headers: { ...headers, ...(scope.workspaceId ? { 'X-Deck-Workspace': scope.workspaceId } : {}) } };
+}
+
+const post = (path, scope, timeout, timeoutMessage) => request(path, { method: 'POST', ...scoped(scope) }, timeout, undefined, timeoutMessage);
 
 export const getDeck = (signal) => request('/api/deck', { signal });
 
@@ -103,21 +109,21 @@ export function createVisibilityPoller({ poll, intervalMs = 1500, maxBackoffMs =
     doc?.removeEventListener?.('visibilitychange', onVisibilityChange);
   };
 }
-export const putDeck = (base, patch) => request(`/api/deck?base=${base}`, {
+export const putDeck = (base, patch, scope) => request(`/api/deck?base=${base}`, {
   method: 'PUT',
-  headers: { 'Content-Type': 'application/json' },
+  ...scoped(scope, { 'Content-Type': 'application/json' }),
   body: JSON.stringify(patch),
 });
-export const cancelRun = (id) => post(`/api/runs/${encodeURIComponent(id)}/cancel`);
-export const buildDeck = (signal) => request('/api/build', { method: 'POST', signal }, null);
-export const restoreVersion = (version) => post(`/api/restore/${version}`, undefined, '结果未知，请刷新查看当前版本');
-export const addReview = (text, pageId) => request('/api/reviews', {
-  method: 'POST', headers: { 'Content-Type': 'application/json' },
+export const cancelRun = (id, scope) => post(`/api/runs/${encodeURIComponent(id)}/cancel`, scope);
+export const buildDeck = (signal, scope) => request('/api/build', { method: 'POST', ...scoped({ ...scope, signal: signal || scope?.signal }) }, null);
+export const restoreVersion = (version, scope) => post(`/api/restore/${version}`, scope, undefined, '结果未知，请刷新查看当前版本');
+export const addReview = (text, pageId, scope) => request('/api/reviews', {
+  method: 'POST', ...scoped(scope, { 'Content-Type': 'application/json' }),
   body: JSON.stringify({ text, ...(pageId ? { page_id: pageId } : {}) }),
 });
-export const resolveReview = (id) => post(`/api/reviews/${id}/resolve`);
-export const adoptCandidate = (runId, pageId, file, note) => request(`/api/runs/${runId}/adopt/${encodeURIComponent(pageId)}`, {
-  method: 'POST', headers: { 'Content-Type': 'application/json' },
+export const resolveReview = (id, scope) => post(`/api/reviews/${id}/resolve`, scope);
+export const adoptCandidate = (runId, pageId, file, note, scope) => request(`/api/runs/${runId}/adopt/${encodeURIComponent(pageId)}`, {
+  method: 'POST', ...scoped(scope, { 'Content-Type': 'application/json' }),
   body: JSON.stringify({ expected_file: file, ...(note !== undefined ? { note } : {}) }),
 }, null);
 
@@ -129,9 +135,9 @@ function inferImageContentType(file) {
   return 'application/octet-stream';
 }
 
-export const uploadPageImage = (pageId, file) => request(`/api/pages/${encodeURIComponent(pageId)}/image`, {
+export const uploadPageImage = (pageId, file, scope) => request(`/api/pages/${encodeURIComponent(pageId)}/image`, {
   method: 'POST',
-  headers: { 'Content-Type': inferImageContentType(file) },
+  ...scoped(scope, { 'Content-Type': inferImageContentType(file) }),
   body: file,
 }, 30000);
 
@@ -142,7 +148,7 @@ export function comparisonSnapshot(run, result, page, version) {
     runId: run.id, pageId: page.id, kind: run.kind, title: page.content.title,
     currentFile: page[run.kind]?.file || null, candidateFile: result.result_file,
     // SVG compares compiled previews; native compares the original image against the rendered native PNG.
-    currentView: native ? page.image?.file || null : svg ? page.preview || null : page[run.kind]?.file || null,
+    currentView: native ? page.image?.file || null : svg ? (page.svg_preview !== undefined ? page.svg_preview : page.preview) || null : page[run.kind]?.file || null,
     candidateView: (svg || native) ? result.result_preview || null : result.result_file,
     version, reason: result.reason, basisChanged: result.basis_changed,
     currentBasis: result.current_basis ?? null,
@@ -181,15 +187,16 @@ export function safeExportFilename(title, format) {
   return `${cleaned || 'deck'}.${format}`;
 }
 
-export async function exportDeck(format, title) {
-  return request(`/api/export/${format}`, {}, 15000, async response => {
-    const status = JSON.parse(response.headers.get('X-Deck-Status') || '{}');
-    return { blob: await response.blob(), filename: safeExportFilename(title, format), status };
-  });
+export async function exportDeck(format, title, scope) {
+  const result = await request(`/api/export/${format}`, scoped(scope, { Accept: 'application/json' }));
+  const blob = format === 'md' ? new Blob([result.text], { type: 'text/markdown;charset=utf-8' })
+    : await request(result.url, scoped(scope), 15000, response => response.blob());
+  return { blob, filename: safeExportFilename(title, format), status: result.status };
 }
 
 // Runs can change without a new deck version. A late poll must not undo a save.
 export function mergeWorkspace(current, incoming) {
+  if (current?.workspace_id !== incoming.workspace_id) return incoming;
   if (current && incoming.version < current.version) return current;
   return incoming;
 }
@@ -290,7 +297,7 @@ export function formatFinding(finding) {
   return parts.join(' · ');
 }
 
-export const getVersion = (version, signal) => request(`/api/versions/${encodeURIComponent(version)}`, { signal });
+export const getVersion = (version, signal, scope) => request(`/api/versions/${encodeURIComponent(version)}`, scoped({ ...scope, signal: signal || scope?.signal }));
 
 
 export function isPageDraftDirty(draft) {
@@ -304,4 +311,11 @@ export function hasUnsavedInputs(drafts, contextDrafts, reviewDrafts, handoffDra
     || Object.values(handoffDrafts).some(item => (item?.note || '').trim().length > 0);
 }
 
-export const getBuild = (id, signal) => request(`/api/builds/${encodeURIComponent(id)}`, { signal });
+export const getBuild = (id, signal, scope) => request(`/api/builds/${encodeURIComponent(id)}`, scoped({ ...scope, signal: signal || scope?.signal }));
+
+export const getWorkspacePage = (kind, before, scope) => request(`/api/${kind}?before=${before}`, scoped(scope));
+export const getRun = (id, scope) => request(`/api/runs/${id}`, scoped(scope));
+
+export function mergeById(recent = [], older = []) {
+  return [...new Map([...older, ...recent].map(item => [item.id, item])).values()].sort((a, b) => b.id - a.id);
+}

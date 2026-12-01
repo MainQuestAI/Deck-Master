@@ -10,9 +10,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub const FORMAT_VERSION: i64 = 8;
+pub const FORMAT_VERSION: i64 = 9;
 
-const FRESH_V8: &str = "
+const FRESH_V9: &str = "
 CREATE TABLE versions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
@@ -23,6 +23,7 @@ CREATE TABLE runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL, status TEXT NOT NULL,
     max_calls INTEGER, calls_used INTEGER NOT NULL DEFAULT 0,
+    start_version_id INTEGER,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE TABLE run_pages (
@@ -49,7 +50,7 @@ CREATE TABLE reviews (
     snapshot_json TEXT,
     checks_json TEXT
 );
-PRAGMA user_version = 8;";
+PRAGMA user_version = 9;";
 
 pub fn unsupported_format_message(version: i64, supported: i64) -> String {
     format!("项目格式为 {version}，当前程序只支持 {supported}；请升级 deck")
@@ -101,7 +102,7 @@ impl Store {
             connection.busy_timeout(Duration::from_secs(5))?;
             enable_wal_mode(&connection)?;
             let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            tx.execute_batch(FRESH_V8)?;
+            tx.execute_batch(FRESH_V9)?;
             let mut deck = deck.clone();
             append(&tx, &mut deck, "新建作品")?;
             tx.commit()?;
@@ -145,9 +146,9 @@ impl Store {
                 FORMAT_VERSION,
             )));
         }
-        // v6 and v7 stay readable without mutation. Upgrades run in the first write
+        // v6 through v8 stay readable without mutation. Upgrades run in the first write
         // transaction, never when a command only opens the database.
-        if matches!(version, 6 | 7 | FORMAT_VERSION) {
+        if matches!(version, 6 | 7 | 8 | FORMAT_VERSION) {
             return Ok(());
         }
         // Read the format after acquiring the write transaction: two clients may
@@ -160,7 +161,7 @@ impl Store {
                 FORMAT_VERSION,
             )));
         }
-        if matches!(version, 6 | 7 | FORMAT_VERSION) {
+        if matches!(version, 6 | 7 | 8 | FORMAT_VERSION) {
             return Ok(());
         }
         if version == 0 {
@@ -229,9 +230,13 @@ impl Store {
 
     pub fn transaction(&mut self) -> Result<Transaction<'_>> {
         enable_wal_mode(&self.connection)?;
-        Ok(self
+        let tx = self
             .connection
-            .transaction_with_behavior(TransactionBehavior::Immediate)?)
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if user_version(&tx)? >= 8 {
+            migrate_latest(&tx)?;
+        }
+        Ok(tx)
     }
 
     pub fn read_transaction(&mut self) -> Result<Transaction<'_>> {
@@ -339,6 +344,7 @@ pub fn history_page(connection: &Connection, limit: usize) -> Result<(Vec<Versio
 
 pub fn workspace_etag(
     connection: &Connection,
+    workspace_id: &str,
     runs_limit: usize,
     history_limit: usize,
 ) -> Result<String> {
@@ -347,13 +353,13 @@ pub fn workspace_etag(
             COALESCE((SELECT MAX(id) FROM versions), 0),
             (SELECT COUNT(*) FROM versions),
             COALESCE((SELECT MAX(id) FROM runs), 0),
-            COALESCE((SELECT GROUP_CONCAT(id || ':' || status || ':' || calls_used, ',') FROM (SELECT id, status, calls_used FROM runs ORDER BY id DESC LIMIT 100)), ''),
-            COALESCE((SELECT GROUP_CONCAT(run_id || ':' || page_id || ':' || status || ':' || COALESCE(result_file,'') || ':' || COALESCE(preview_file,''), ',') FROM (SELECT run_id, page_id, status, result_file, preview_file FROM run_pages ORDER BY run_id DESC, rowid ASC LIMIT 200)), ''),
+            COALESCE((SELECT GROUP_CONCAT(id || ':' || status || ':' || calls_used, ',') FROM (SELECT id, status, calls_used FROM runs WHERE status='open' OR id IN (SELECT id FROM runs WHERE status!='open' ORDER BY id DESC LIMIT ?1) ORDER BY id DESC)), ''),
+            COALESCE((SELECT GROUP_CONCAT(run_id || ':' || page_id || ':' || status || ':' || COALESCE(result_file,'') || ':' || COALESCE(preview_file,''), ',') FROM (SELECT run_id, page_id, status, result_file, preview_file FROM run_pages WHERE run_id IN (SELECT id FROM runs WHERE status='open' OR id IN (SELECT id FROM runs WHERE status!='open' ORDER BY id DESC LIMIT ?1)) ORDER BY run_id DESC, rowid ASC)), ''),
             COALESCE((SELECT MAX(id) FROM builds), 0),
             COALESCE((SELECT MAX(id) FROM reviews), 0),
             (SELECT COUNT(*) FROM reviews WHERE status='open'),
             COALESCE((SELECT MAX(resolved_at) FROM reviews), '')",
-        [],
+        [runs_limit as i64],
         |r| {
             Ok((
                 r.get(0)?,
@@ -369,7 +375,7 @@ pub fn workspace_etag(
         },
     )?;
     let fingerprint = format!(
-        "v{}:{}:r{}:{}:rp{}:b{}:rv{}:{}:{}:lim{}:{}",
+        "{workspace_id}:v{}:{}:r{}:{}:rp{}:b{}:rv{}:{}:{}:lim{}:{}",
         row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8, runs_limit, history_limit
     );
     let hex = crate::ops::lower_hex(Sha256::digest(fingerprint.as_bytes()));
@@ -413,7 +419,7 @@ pub(crate) fn load_optional(connection: &Connection, version: i64) -> Result<Opt
     .transpose()
 }
 
-fn has_column(connection: &Connection, table: &str, column: &str) -> Result<bool> {
+pub(crate) fn has_column(connection: &Connection, table: &str, column: &str) -> Result<bool> {
     let mut statement = connection.prepare(&format!("PRAGMA table_info({table})"))?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
@@ -433,7 +439,7 @@ pub(crate) fn reviews_have_record_kind(connection: &Connection) -> Result<bool> 
     has_column(connection, "reviews", "record_kind")
 }
 
-fn migrate_latest(connection: &Connection) -> Result<()> {
+pub(crate) fn migrate_latest(connection: &Connection) -> Result<()> {
     let version = user_version(connection)?;
     if version >= FORMAT_VERSION {
         return Ok(());
@@ -456,6 +462,9 @@ fn migrate_latest(connection: &Connection) -> Result<()> {
         if !has_column(connection, "reviews", "checks_json")? {
             connection.execute("ALTER TABLE reviews ADD COLUMN checks_json TEXT", [])?;
         }
+    }
+    if !has_column(connection, "runs", "start_version_id")? {
+        connection.execute("ALTER TABLE runs ADD COLUMN start_version_id INTEGER", [])?;
     }
     // v7 -> v8 adds optional style.theme in deck_json (backward compatible, no DDL needed).
     connection.pragma_update(None, "user_version", FORMAT_VERSION)?;

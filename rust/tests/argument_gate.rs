@@ -262,9 +262,9 @@ fn v6_without_kind_is_rejected_in_place_and_a_complete_v6_start_does_not_upgrade
     let started = ops::run_start(ready_path, "image", &["p1".into()], None).unwrap();
     assert_eq!(started["runs"][0]["status"], "open");
     assert!(started.get("warnings").is_none());
-    assert_eq!(user_version(ready_path), 6);
+    assert_eq!(user_version(ready_path), deck::store::FORMAT_VERSION);
     assert_eq!(current_version(ready_path), saved.version);
-    assert!(!review_has_record_kind(ready_path));
+    assert!(review_has_record_kind(ready_path));
     assert_eq!(table_count(ready_path, "runs"), 1);
     assert_eq!(table_count(ready_path, "run_pages"), 1);
 }

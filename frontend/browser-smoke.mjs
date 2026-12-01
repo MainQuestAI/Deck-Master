@@ -160,6 +160,15 @@ try {
   assert.equal(command('get').deck.pages[0].notes, 'Saved by CLI concurrently');
   assert.equal(await page.locator('.drawer-panel').count(), 0);
   observations.push('Confirming real beforeunload discards only the unsaved in-memory draft');
+  await page.getByRole('button', { name: '恢复草稿', exact: true }).click();
+  await page.locator('#nav-content').click();
+  await page.getByRole('button', { name: '阅读', exact: true }).first().click();
+  await page.getByRole('button', { name: '继续未保存的修改', exact: true }).click();
+  assert.equal(await notes.inputValue(), 'Discard on reload');
+  dialog = page.waitForEvent('dialog').then(dialog => dialog.accept());
+  await page.getByRole('button', { name: '放弃本地修改', exact: true }).click();
+  await dialog;
+  observations.push('Session draft recovery restores the actual unsaved text after reload');
   const finalBuild = command('build');
   await page.locator('#nav-delivery').click();
   await page.getByText(`默认构建 #${finalBuild.id}`, { exact: false }).waitFor();
@@ -170,11 +179,47 @@ try {
   const download = await downloadPromise;
   const downloaded = join(output, 'download.pptx');
   await download.saveAs(downloaded);
-  const status = JSON.parse(response.headers()['x-deck-status']);
+  const status = (await response.json()).status;
   assert.equal(status.id, finalBuild.id);
   assert.deepEqual(readFileSync(downloaded), readFileSync(finalBuild.path));
   execFileSync(process.env.DECK_INSPECT_PYTHON || 'python3', ['-c', 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); s=z.read("ppt/slides/slide1.xml"); assert b"Browser workflow" in s; assert b"Saved by CLI concurrently" in z.read("ppt/notesSlides/notesSlide1.xml"); assert "ppt/slides/slide2.xml" not in z.namelist()', downloaded]);
-  observations.push('Downloaded bytes, X-Deck-Status, slide count, text and notes match the selected build');
+  observations.push('Downloaded bytes, export status snapshot, slide count, text and notes match the selected build');
+  await page.locator('#nav-content').click();
+  await page.getByRole('button', { name: '阅读', exact: true }).nth(1).click();
+  const uploadResponse = page.waitForResponse(response => response.url().endsWith('/api/pages/p2/image'));
+  await page.getByLabel('上传原图', { exact: true }).setInputFiles(source);
+  assert.equal((await uploadResponse).status(), 200);
+  assert.ok(command('get').deck.pages[1].image.file);
+  assert.equal(command('get').deck.pages[1].content.title, 'Second page');
+  observations.push('C27 browser upload stores a page image without changing its content');
+
+  const nativeRun = command('run', 'start', 'native', '--pages', 'p1').runs[0].id;
+  const nativePlan = join(output, 'native-plan.json');
+  writeFileSync(nativePlan, JSON.stringify({ schema: 'deck.native_plan.v1', page: 'p1', canvas_px: { w: 1280, h: 720 }, background: '#FFFFFF', ops: [
+    { op: 'text', text: 'Browser workflow', atom_id: 'atom:p1:title', bbox: [80, 70, 1000, 90], size: 36, font: family, color: '#163C60' },
+  ] }));
+  const nativeCandidate = command('run', 'result', nativeRun, 'p1', nativePlan);
+  assert.equal(nativeCandidate.adopted, false);
+  const previewFile = command('run', 'show', nativeRun).runs[0].pages[0].result_preview;
+  await page.locator('#nav-delivery').click();
+  await page.locator('section').filter({ has: page.getByRole('heading', { name: /^原生还原/ }) }).getByRole('button', { name: '比对与采用', exact: true }).click();
+  const compared = page.getByAltText('原生渲染预览 · 原生渲染预览', { exact: true });
+  assert.ok((await compared.getAttribute('src')).endsWith(previewFile.split('.')[0]));
+  await page.getByRole('textbox', { name: '本页对照结论（采用原生还原必填）' }).fill('合成浏览器验收：标题完整，预览与选中候选一致');
+  await page.getByRole('button', { name: '采用此候选', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: '当前作品已采用此候选' }).waitFor();
+  await page.waitForFunction(async expected => {
+    const data = await (await fetch('/api/deck')).json();
+    return data.deck.pages[0].preview === expected && data.artifact_status.page_modes.p1 === 'native';
+  }, previewFile);
+  await page.locator('#nav-content').click();
+  await page.getByRole('button', { name: '阅读', exact: true }).first().click();
+  await page.getByRole('button', { name: '原生渲染预览', exact: true }).click();
+  assert.ok((await page.getByAltText('Browser workflow原生渲染预览', { exact: true }).getAttribute('src')).endsWith(previewFile.split('.')[0]));
+  observations.push('Native comparison and adoption select the same preview while the older SVG remains available');
+  const nativeBuild = command('build');
+  assert.equal(command('export', 'pptx').build_mode, 'native');
+  assert.ok(readFileSync(nativeBuild.path).length > 0);
   await page.screenshot({ path: join(output, 'delivery.png'), fullPage: true });
   await context.close();
   console.log(JSON.stringify({ deck, output, observations }, null, 2));

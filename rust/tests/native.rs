@@ -1335,3 +1335,151 @@ with zipfile.ZipFile(path) as z:
     let exported = cli(&project, &["export", "pptx"]);
     assert_eq!(exported["input_changed"], true);
 }
+
+#[test]
+#[ignore = "needs soffice; runs in the render job"]
+fn native_late_result_uses_durable_start_and_basename_assets_and_keeps_findings_after_adopt() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, "启动快照".into()).unwrap();
+    edit(
+        path,
+        json!({"order":["p1"],"pages":[{"id":"p1","content":{"title":"Alpha"}}]}),
+    );
+    python(&[
+        "-c",
+        "from PIL import Image; import sys; from pathlib import Path; p=Path(sys.argv[1]); Image.new('RGB',(800,450),'white').save(p/'source.png'); Image.new('RGB',(40,40),'teal').save(p/'asset.png'); print('{}')",
+        path.to_str().unwrap(),
+    ]);
+    ops::page_image_upload(
+        path,
+        "p1",
+        &std::fs::read(path.join("source.png")).unwrap(),
+        "image/png",
+    )
+    .unwrap();
+    let run = cli(path, &["run", "start", "native", "--pages", "p1"])["runs"][0]["id"]
+        .as_i64()
+        .unwrap();
+    let start = Store::open(path).unwrap().current().unwrap().version;
+    let file = plan(path, "p1", "Alpha");
+    edit(
+        path,
+        json!({"pages":[{"id":"p1","content":{"title":"New title"}}]}),
+    );
+    std::fs::remove_dir_all(path.join(".deck/work")).unwrap();
+    let validated = ops::run_validate(path, run, "p1", &file).unwrap();
+    assert_eq!(validated["valid"], true);
+    let result = Command::new(env!("CARGO_BIN_EXE_deck"))
+        .current_dir(path)
+        .args(["run", "result", &run.to_string(), "p1", "p1-plan.json"])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let result: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(result["checked_version"], start);
+    assert_eq!(result["adopted"], false);
+    assert_eq!(result["run"]["runs"][0]["pages"][0]["status"], "unadopted");
+    let original = ops::run_show(path, Some(run)).unwrap();
+    let report = std::fs::read(
+        original["runs"][0]["pages"][0]["findings_path"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let adopted = ops::run_adopt_with_note(
+        path,
+        run,
+        "p1",
+        Some("原图标题与正文保持位置，旧正文按启动版本还原"),
+    )
+    .unwrap();
+    let after = adopted["runs"][0]["pages"][0]["findings_path"]
+        .as_str()
+        .unwrap();
+    assert_eq!(std::fs::read(after).unwrap(), report);
+    assert_eq!(
+        Store::open(path).unwrap().current().unwrap().deck.pages[0]
+            .content
+            .title,
+        "New title"
+    );
+}
+
+#[test]
+fn put_sanitizes_zero_and_one_slide_themes_without_rewriting_originals() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, "模板入口".into()).unwrap();
+    for count in [0, 1] {
+        let input = path.join(format!("raw-{count}.pptx"));
+        python(&[
+            "-c",
+            "from pptx import Presentation; import zipfile,sys,json; p=Presentation(); [p.slides.add_slide(p.slide_layouts[6]) for _ in range(int(sys.argv[2]))]; p.save(sys.argv[1]); z=zipfile.ZipFile(sys.argv[1],'a'); z.writestr('ppt/tags/tag1.xml', '<tag>synthetic-private-tag</tag>'); z.writestr('ppt/media/unused.bin',b'unused-media'); z.close(); print('{}')",
+            input.to_str().unwrap(),
+            &count.to_string(),
+        ]);
+        let raw = std::fs::read(&input).unwrap();
+        let store = Store::open(path).unwrap();
+        let original = store.add_file(&raw, "pptx").unwrap();
+        let mut style = store.current().unwrap().deck.style;
+        style.theme = Some(original.clone());
+        edit(path, json!({"style":style}));
+        let snapshot = Store::open(path).unwrap().current().unwrap();
+        let cleaned = snapshot.deck.style.theme.unwrap();
+        assert_ne!(cleaned, original);
+        assert_eq!(std::fs::read(store.file(&original).unwrap()).unwrap(), raw);
+        let check = python(&[
+            "-c",
+            "from pptx import Presentation; import zipfile,sys,json; z=zipfile.ZipFile(sys.argv[1]); print(json.dumps({'slides':len(Presentation(sys.argv[1]).slides),'tag':'ppt/tags/tag1.xml' in z.namelist(),'media':'ppt/media/unused.bin' in z.namelist()}))",
+            store.file(&cleaned).unwrap().to_str().unwrap(),
+        ]);
+        assert_eq!(check, json!({"slides":0,"tag":false,"media":false}));
+    }
+}
+
+#[test]
+fn legacy_native_without_start_version_validates_against_current_content() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, "旧任务回退".into()).unwrap();
+    edit(
+        path,
+        json!({"order":["p1"],"pages":[{"id":"p1","content":{"title":"Before"}}]}),
+    );
+    python(&[
+        "-c",
+        "from PIL import Image; import sys; from pathlib import Path; p=Path(sys.argv[1]); Image.new('RGB',(800,450),'white').save(p/'source.png'); Image.new('RGB',(40,40),'teal').save(p/'asset.png'); print('{}')",
+        path.to_str().unwrap(),
+    ]);
+    ops::page_image_upload(
+        path,
+        "p1",
+        &std::fs::read(path.join("source.png")).unwrap(),
+        "image/png",
+    )
+    .unwrap();
+    let run = cli(path, &["run", "start", "native", "--pages", "p1"])["runs"][0]["id"]
+        .as_i64()
+        .unwrap();
+    Store::open(path)
+        .unwrap()
+        .connection
+        .execute("UPDATE runs SET start_version_id=NULL WHERE id=?", [run])
+        .unwrap();
+    edit(
+        path,
+        json!({"pages":[{"id":"p1","content":{"title":"After"}}]}),
+    );
+    let old_plan = plan(path, "p1", "Before");
+    assert!(ops::run_validate(path, run, "p1", &old_plan).is_err());
+    let current_plan = plan(path, "p1", "After");
+    assert_eq!(
+        ops::run_validate(path, run, "p1", &current_plan).unwrap()["valid"],
+        true
+    );
+}

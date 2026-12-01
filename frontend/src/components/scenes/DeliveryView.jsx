@@ -43,7 +43,7 @@ function formatDeliveryWarning(item, getPage, getPageNumStr) {
 }
 
 export default function DeliveryView() {
-  const { workspace, stopRun, busy, build, buildResult, buildLoading, buildError, defaultBuild, download, downloadStatus, downloadSnapshot, openDrawer, getPage, getPageNumStr, openPage, compareCandidate } = useDeckMaster();
+  const { workspace, stopRun, loadMoreRuns, busy, build, buildResult, buildLoading, buildError, defaultBuild, download, downloadStatus, downloadSnapshot, openDrawer, getPage, getPageNumStr, openPage, compareCandidate } = useDeckMaster();
   const runs = workspace.runs || [];
   const liveContentReview = workspace.content_review || null;
   const snapshotReview = (downloadSnapshot?.kind === 'build' || downloadSnapshot?.kind === 'export-pptx')
@@ -90,5 +90,6 @@ export default function DeliveryView() {
     {runs.map(run => <section className="s4-panel" key={run.id}><div className="row between"><h3>{runKinds[run.kind] || run.kind} · {states[run.status] || run.status}</h3>{run.status === 'open' && <button className="button" disabled={busy[`cancel-${run.id}`]} onClick={() => stopRun(run.id)}>{busy[`cancel-${run.id}`] ? '正在停止…' : '停止任务'}</button>}</div>
       <ul>{run.pages.map(page => <li key={page.page_id}>{getPage(page.page_id) ? `第 ${getPageNumStr(page.page_id)} 页` : '已移除页面'} · {states[page.status] || page.status}{page.reason && ` · ${page.reason}`}{page.basis_changed && ' · 依据已变'}{page.basis_incomplete && ' · 旧依据未记录目的和布局'}{page.result_file && <>{getPage(page.page_id) && <button className="button tiny" onClick={() => compareCandidate(run, page)}>比对与采用</button>}{run.kind === 'native' && page.result_preview ? <a className="button tiny quiet" href={fileUrl(page.result_preview)} target="_blank" rel="noreferrer">查看渲染预览</a> : <a className="button tiny quiet" href={fileUrl(page.result_file)} target="_blank" rel="noreferrer">查看结果</a>}</>}</li>)}</ul>
     </section>)}
+    {workspace.runs_has_more && <button className="button" disabled={busy['runs-more']} onClick={loadMoreRuns}>{busy['runs-more'] ? '正在加载…' : '加载更早任务'}</button>}
   </div>;
 }

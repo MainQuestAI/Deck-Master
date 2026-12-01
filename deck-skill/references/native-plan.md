@@ -8,7 +8,7 @@
 {"schema":"deck.native_plan.v1","page":"p1","canvas_px":{"w":800,"h":450},"background":"FFFFFF","ops":[]}
 ```
 
-所有坐标、字号、线宽、圆角、列宽和行高均使用本页原图像素。输出幻灯片宽固定 13.333 in，高按 `13.333 × 原图高 / 原图宽` 换算；整套构建时各页 `canvas_px` 必须一致，否则报错。颜色为 6 位 RGB 十六进制（可带 `#`）。
+所有坐标、字号、线宽、圆角、列宽和行高均使用本页原图像素。输出物理尺寸优先取企业母版，否则取作品 `style.canvas`；独立工具未指定目标时才取首页比例。每页按 `min(slide_w / canvas_w, slide_h / canvas_h)` 等比居中适配，整套各页 `canvas_px` 可以不同。颜色为 6 位 RGB 十六进制（可带 `#`）；`background: "none"` 透出母版背景，显式 RGB 值铺满页面底色。
 
 ## 六类原语
 
@@ -26,6 +26,7 @@
 ## Atom 绑定与省略规则
 
 - 文字与表格单元格必须逐项匹配当前 `atoms.json`，表格行列尺寸合计须等于 `bbox`。讲稿放 `page.notes`，不放 `plan.json`。
+- 空或只有空白的可选 atom 无需绘制；已有的空文字操作仍接受。
 - 同一 atom 默认只画一次；原图确实重复时，多出来的 `text` 或单元格加 `repeat: true`。
 - 原图未单独画出的表格列名，写入顶层 `omitted: [{atom_id, reason}]`（`reason` 非空，仅限表格列名，其他 atom 不可省略）。
 

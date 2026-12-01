@@ -16,6 +16,7 @@ use std::{
 struct Service {
     child: Child,
     address: SocketAddr,
+    workspace_id: String,
 }
 
 impl Drop for Service {
@@ -68,7 +69,11 @@ impl Service {
             .unwrap()
             .parse()
             .unwrap();
-        Self { child, address }
+        Self {
+            child,
+            address,
+            workspace_id: ops::project_workspace_id(project).unwrap(),
+        }
     }
 
     fn request(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Reply {
@@ -97,6 +102,13 @@ impl Service {
             .any(|(name, _)| name.eq_ignore_ascii_case("host"))
         {
             write!(stream, "Host: {}\r\n", self.address).unwrap();
+        }
+        if matches!(method, "PUT" | "POST")
+            && !headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("x-deck-workspace"))
+        {
+            write!(stream, "X-Deck-Workspace: {}\r\n", self.workspace_id).unwrap();
         }
         if !body.is_empty()
             && !headers
@@ -607,7 +619,13 @@ fn historical_version_get_returns_saved_snapshot_without_business_writes() {
     );
     assert_eq!(response.status, 200);
     assert!(response.headers["content-type"].starts_with("application/json"));
-    assert_eq!(response.json(), serde_json::to_value(&historical).unwrap());
+    let mut view = response.json();
+    assert_eq!(view["artifact_status"]["build_mode"], "empty");
+    view.as_object_mut().unwrap().remove("artifact_status");
+    for page in view["deck"]["pages"].as_array_mut().unwrap() {
+        page.as_object_mut().unwrap().remove("svg_preview");
+    }
+    assert_eq!(view, serde_json::to_value(&historical).unwrap());
     let initial = service.request("GET", "/api/versions/1", &[], "");
     assert_eq!(initial.status, 200);
     assert_eq!(initial.json()["version"], 1);
@@ -689,13 +707,22 @@ fn http_edits_conflicts_polling_history_restore_and_incomplete_markdown() {
     assert_eq!(polled["version"], cli_version);
     assert_eq!(polled["deck"]["brief"]["title"], "已保存");
     let markdown = service.request("GET", "/api/export/md", &[], "");
+    let markdown_status = service
+        .request(
+            "GET",
+            "/api/export/md",
+            &[("Accept", "application/json")],
+            "",
+        )
+        .json()["status"]
+        .clone();
     assert_eq!(markdown.status, 200);
     assert!(
         String::from_utf8(markdown.body.clone())
             .unwrap()
             .contains("CLI 更新")
     );
-    assert_eq!(markdown.artifact_status()["missing_pages"], json!(["p1"]));
+    assert_eq!(markdown_status["missing_pages"], json!(["p1"]));
     let restored = service.request("POST", "/api/restore/1", &[], "");
     assert_eq!(restored.status, 200);
     assert!(restored.json()["version"].as_i64().unwrap() > cli_version);
@@ -932,6 +959,7 @@ fn late_image_result_keeps_original_uploaded_during_the_run() {
     .unwrap();
     let uploaded_file = uploaded["image"]["file"].as_str().unwrap().to_string();
     assert!(uploaded_file.ends_with(".png"));
+    std::fs::remove_dir_all(temp.path().join(".deck/work")).unwrap();
     let result = ops::run_result(temp.path(), id, "p1", &late).unwrap();
     assert_eq!(result["adopted"], false);
     let current = Store::open(temp.path()).unwrap().current().unwrap();
@@ -1079,7 +1107,7 @@ fn build_downloads_report_missing_stale_and_changed_inputs_without_gating() {
     let unreviewed =
         json!({"status":"unreviewed","methods":[],"version_id":null,"unreviewed_pages":[]});
     assert_eq!(build.json()["content_review"], unreviewed);
-    assert_eq!(build.artifact_status()["content_review"], unreviewed);
+    assert!(build.artifact_status().get("content_review").is_none());
     assert!(build.body.len() > 20_000);
     assert!(build.headers["x-deck-status"].len() < 2_000);
     assert!(build.artifact_status().get("findings").is_none());
@@ -1096,8 +1124,9 @@ fn build_downloads_report_missing_stale_and_changed_inputs_without_gating() {
             .contains(&"这是需要完整保留的中文讲稿。".repeat(2000))
     );
     let fetched = Command::new("node").args(["--input-type=module", "-e",
-        "const r=await fetch(process.argv[1],{method:'POST'}); const body=await r.json(); console.log(JSON.stringify({status:r.status,header:r.headers.get('x-deck-status').length,notes:body.findings.notes}));",
+        "const r=await fetch(process.argv[1],{method:'POST',headers:{'X-Deck-Workspace':process.argv[2]}}); const body=await r.json(); console.log(JSON.stringify({status:r.status,header:r.headers.get('x-deck-status').length,notes:body.findings.notes}));",
         &format!("http://{}/api/build", service.address),
+        &service.workspace_id,
     ]).output().unwrap();
     assert!(
         fetched.status.success(),
@@ -1124,31 +1153,40 @@ fn build_downloads_report_missing_stale_and_changed_inputs_without_gating() {
         json!({"pages":[{"id":"p1","notes":"Changed notes"}]}),
     );
     let exported = service.request("GET", "/api/export/pptx", &[], "");
+    let export_status = service
+        .request(
+            "GET",
+            "/api/export/pptx",
+            &[("Accept", "application/json")],
+            "",
+        )
+        .json()["status"]
+        .clone();
     assert_eq!(exported.status, 200);
     assert_eq!(exported.body, downloaded.body);
     assert_eq!(exported.artifact_status()["input_changed"], true);
-    assert_eq!(
-        exported.artifact_status()["missing_pages"],
-        json!(["待补😀"])
-    );
-    assert_eq!(exported.artifact_status()["stale_pages"], json!(["p1"]));
-    assert_eq!(exported.artifact_status()["stale_images"], json!([]));
-    assert_eq!(exported.artifact_status()["warnings"], json!([]));
-    assert_eq!(
-        exported.artifact_status()["content_review"]["status"],
-        "unreviewed"
-    );
+    assert_eq!(export_status["missing_pages"], json!(["待补😀"]));
+    assert_eq!(export_status["stale_pages"], json!(["p1"]));
+    assert_eq!(export_status["stale_images"], json!([]));
+    assert_eq!(export_status["warnings"], json!([]));
+    assert_eq!(export_status["content_review"]["status"], "unreviewed");
     let markdown = service.request("GET", "/api/export/md", &[], "");
+    let markdown_status = service
+        .request(
+            "GET",
+            "/api/export/md",
+            &[("Accept", "application/json")],
+            "",
+        )
+        .json()["status"]
+        .clone();
     assert_eq!(markdown.status, 200);
+    assert_eq!(markdown_status["missing_pages"], json!(["待补😀"]));
     assert_eq!(
-        markdown.artifact_status()["missing_pages"],
-        json!(["待补😀"])
-    );
-    assert_eq!(
-        markdown.artifact_status()["content_review"]["unreviewed_pages"],
+        markdown_status["content_review"]["unreviewed_pages"],
         json!([])
     );
-    assert!(markdown.artifact_status().get("warnings").is_none());
+    assert!(markdown_status.get("warnings").is_none());
 }
 
 #[test]
@@ -1622,7 +1660,10 @@ job = json.loads(Path(job_path).read_text())
 svg = Path(job["pages"][0]["svg"]).read_bytes()
 preview = Path(job["output"]) / "preview.png"
 preview.parent.mkdir(parents=True, exist_ok=True)
-preview.write_bytes(b"PNG-CANDIDATE" if b"CANDIDATE" in svg else b"PNG-CURRENT")
+content = b"PNG-CANDIDATE" if b"CANDIDATE" in svg else b"PNG-CURRENT"
+if job["canvas"]["slide_width_in"] == 10:
+    content += b"-RESIZED"
+preview.write_bytes(content)
 print(json.dumps({"preview": str(preview), "findings": []}))
 "#,
     )
@@ -1714,6 +1755,39 @@ print(json.dumps({"preview": str(preview), "findings": []}))
     );
     let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
     assert_eq!(shown["runs"][0]["pages"][0]["result_preview"], preview);
+
+    run(&["run", "adopt", &id_text, "p1"]);
+    let adopted_version = Store::open(&project).unwrap().current().unwrap().version;
+    let mut style = ops::get(&project, None).unwrap()["deck"]["style"].clone();
+    style["canvas"] =
+        json!({"width_px":800,"height_px":600,"slide_width_in":10.0,"slide_height_in":7.5});
+    edit(&project, adopted_version, json!({"style":style}));
+    run(&["run", "adopt", &id_text, "p1"]);
+    let adopted = Store::open(&project).unwrap().current().unwrap();
+    let adopted_preview = adopted.deck.pages[0].preview.as_deref().unwrap();
+    assert_ne!(adopted_preview, preview);
+    assert_eq!(fetch(adopted_preview), b"PNG-CANDIDATE-RESIZED");
+
+    let workspace = service.request("GET", "/api/deck", &[], "").json();
+    assert_eq!(workspace["deck"]["pages"][0]["preview"], adopted_preview);
+    assert_eq!(
+        workspace["deck"]["pages"][0]["svg_preview"],
+        adopted_preview
+    );
+    assert_eq!(workspace["runs"][0]["pages"][0]["result_preview"], preview);
+    assert_eq!(
+        ops::get(&project, None).unwrap()["deck"]["pages"][0]["preview"],
+        adopted_preview
+    );
+    for (version, expected) in [
+        (adopted_version, preview),
+        (adopted.version, adopted_preview),
+    ] {
+        let historical = service
+            .request("GET", &format!("/api/versions/{version}"), &[], "")
+            .json();
+        assert_eq!(historical["deck"]["pages"][0]["preview"], expected);
+    }
     assert!(!marker.exists(), "reading a run rendered a preview");
 }
 
@@ -2294,4 +2368,231 @@ fn http_page_image_upload_validates_transposes_exif_enforces_limit_and_preserves
         &oversized,
     );
     assert_eq!(too_large.status, 413);
+}
+
+#[test]
+fn workspace_identity_guards_all_writes_and_separates_identical_snapshots() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    ops::new(a.path(), "作品 A".into()).unwrap();
+    ops::new(b.path(), "作品 B".into()).unwrap();
+    let service = Service::start(b.path());
+    let a_id = ops::project_workspace_id(a.path()).unwrap();
+    for (method, url) in [
+        ("PUT", "/api/deck?base=1"),
+        ("POST", "/api/restore/1"),
+        ("POST", "/api/pages/p1/image"),
+        ("POST", "/api/runs/1/adopt/p1"),
+        ("POST", "/api/runs/1/cancel"),
+        ("POST", "/api/reviews"),
+        ("POST", "/api/reviews/1/resolve"),
+        ("POST", "/api/build"),
+    ] {
+        let reply = service.request(method, url, &[("X-Deck-Workspace", &a_id)], "{}");
+        assert_eq!(reply.status, 409, "{url}");
+        assert_eq!(reply.json()["code"], "workspace_mismatch");
+    }
+    assert_eq!(Store::open(b.path()).unwrap().current().unwrap().version, 1);
+    assert_eq!(
+        service
+            .request("POST", "/api/build", &[("X-Deck-Workspace", "")], "")
+            .status,
+        400
+    );
+    let (a_tag, _) =
+        ops::workspace_with_etag(a.path(), ops::WorkspaceQuery::default(), None).unwrap();
+    assert_eq!(
+        service
+            .request("GET", "/api/deck", &[("If-None-Match", &a_tag)], "")
+            .status,
+        200
+    );
+}
+
+#[test]
+fn etag_covers_large_open_runs_older_than_closed_history() {
+    let temp = tempfile::tempdir().unwrap();
+    ops::new(temp.path(), "轮询".into()).unwrap();
+    let store = Store::open(temp.path()).unwrap();
+    store
+        .connection
+        .execute("INSERT INTO runs(kind,status) VALUES ('image','open')", [])
+        .unwrap();
+    for n in 0..220 {
+        store
+            .connection
+            .execute(
+                "INSERT INTO run_pages(run_id,page_id,basis,status) VALUES (1,?,'basis','pending')",
+                [format!("p{n}")],
+            )
+            .unwrap();
+    }
+    for _ in 0..120 {
+        store
+            .connection
+            .execute("INSERT INTO runs(kind,status) VALUES ('svg','done')", [])
+            .unwrap();
+    }
+    let (before, _) =
+        ops::workspace_with_etag(temp.path(), ops::WorkspaceQuery::default(), None).unwrap();
+    store
+        .connection
+        .execute(
+            "UPDATE run_pages SET status='unadopted',result_file='late.png' WHERE page_id='p219'",
+            [],
+        )
+        .unwrap();
+    let (after, snapshot) =
+        ops::workspace_with_etag(temp.path(), ops::WorkspaceQuery::default(), Some(&before))
+            .unwrap();
+    assert_ne!(before, after);
+    assert!(snapshot.is_some());
+}
+
+#[test]
+fn cursor_pages_reach_all_versions_and_closed_runs_without_losing_open_runs() {
+    let temp = tempfile::tempdir().unwrap();
+    ops::new(temp.path(), "分页作品".into()).unwrap();
+    let mut store = Store::open(temp.path()).unwrap();
+    let tx = store.transaction().unwrap();
+    let mut deck = store::current(&tx).unwrap().deck;
+    for i in 0..510 {
+        store::append(&tx, &mut deck, &format!("版本 {i}")).unwrap();
+        tx.execute("INSERT INTO runs(kind,status) VALUES ('svg','done')", [])
+            .unwrap();
+    }
+    tx.execute("INSERT INTO runs(kind,status) VALUES ('image','open')", [])
+        .unwrap();
+    tx.commit().unwrap();
+    let service = Service::start(temp.path());
+    let ws = service.request("GET", "/api/deck", &[], "").json();
+    assert_eq!(ws["runs"][0]["status"], "open");
+    for (kind, total) in [("versions", 511), ("runs", 510)] {
+        let mut before = None;
+        let mut ids = Vec::new();
+        loop {
+            let url = format!(
+                "/api/{kind}?limit=17{}",
+                before.map(|id| format!("&before={id}")).unwrap_or_default()
+            );
+            let response = service.request("GET", &url, &[], "");
+            assert_eq!(response.status, 200);
+            let page = response.json();
+            assert_eq!(page["workspace_id"], ws["workspace_id"]);
+            ids.extend(
+                page["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|item| item["id"].as_i64().unwrap()),
+            );
+            before = page["next_before"].as_i64();
+            if before.is_none() {
+                break;
+            }
+        }
+        assert_eq!(ids.len(), total);
+        assert!(ids.windows(2).all(|pair| pair[0] > pair[1]));
+        assert_eq!(*ids.last().unwrap(), 1);
+    }
+}
+
+#[test]
+fn image_run_without_start_snapshot_keeps_result_as_candidate() {
+    let temp = tempfile::tempdir().unwrap();
+    ops::new(temp.path(), "兼容候选".into()).unwrap();
+    edit(
+        temp.path(),
+        1,
+        json!({"order":["p1"],"pages":[{"id":"p1"}]}),
+    );
+    let id = run_start(temp.path(), "image", &["p1".into()], None).unwrap()["runs"][0]["id"]
+        .as_i64()
+        .unwrap();
+    let store = Store::open(temp.path()).unwrap();
+    store
+        .connection
+        .execute("UPDATE runs SET start_version_id=NULL WHERE id=?", [id])
+        .unwrap();
+    let source = temp.path().join("image.png");
+    let python = std::env::var_os("DECK_TOOLS_PYTHON").unwrap();
+    assert!(Command::new(python).args(["-c", "from PIL import Image; import sys; Image.new('RGB',(16,9),'white').save(sys.argv[1])"]).arg(&source).status().unwrap().success());
+    let result = ops::run_result(temp.path(), id, "p1", &source).unwrap();
+    assert_eq!(result["adopted"], false);
+    assert!(
+        Store::open(temp.path())
+            .unwrap()
+            .current()
+            .unwrap()
+            .deck
+            .pages[0]
+            .image
+            .is_none()
+    );
+}
+
+#[test]
+fn workspace_previews_follow_the_selected_artifact_after_either_adoption_order() {
+    let temp = tempfile::tempdir().unwrap();
+    ops::new(temp.path(), "预览选择".into()).unwrap();
+    edit(
+        temp.path(),
+        1,
+        json!({"order":["p1"],"pages":[{"id":"p1","content":{"title":"Title"}}]}),
+    );
+    let mut store = Store::open(temp.path()).unwrap();
+    let native_png = store.add_file(b"native preview", "png").unwrap();
+    let svg_png = store.add_file(b"svg preview", "png").unwrap();
+    let svg_file = store.add_file(b"<svg/>", "svg").unwrap();
+    let native_file = store
+        .add_file(
+            &serde_json::to_vec(
+                &json!({"plan":{},"assets":[],"render_png":native_png,"note":"对照"}),
+            )
+            .unwrap(),
+            "native.json",
+        )
+        .unwrap();
+    let mut snapshot = store.current().unwrap();
+    let basis = ops::basis("native", &snapshot.deck, &snapshot.deck.pages[0]).unwrap();
+    snapshot.deck.pages[0].native = Some(Artifact {
+        file: native_file,
+        basis: basis.clone(),
+    });
+    snapshot.deck.pages[0].svg = Some(Artifact {
+        file: svg_file.clone(),
+        basis: basis.clone(),
+    });
+    for saved_preview in [&native_png, &svg_png] {
+        snapshot.deck.pages[0].preview = Some(saved_preview.clone());
+        let tx = store.transaction().unwrap();
+        store::append(&tx, &mut snapshot.deck, "采用产物").unwrap();
+        tx.commit().unwrap();
+        let view = ops::workspace(temp.path()).unwrap();
+        assert_eq!(view["artifact_status"]["page_modes"]["p1"], "native");
+        assert_eq!(view["deck"]["pages"][0]["preview"], native_png);
+        let read = ops::get(temp.path(), None).unwrap();
+        assert_eq!(read["deck"]["pages"][0]["preview"], native_png);
+        assert!(read["deck"]["pages"][0].get("svg_preview").is_none());
+    }
+    // The native pack is stale, but the new SVG is current; a previously shared PNG cannot win.
+    snapshot.deck.pages[0].content.title = "Updated".into();
+    let new_basis = ops::basis("svg", &snapshot.deck, &snapshot.deck.pages[0]).unwrap();
+    snapshot.deck.pages[0].svg.as_mut().unwrap().basis = new_basis.clone();
+    snapshot.deck.pages[0].preview = Some(native_png);
+    let tx = store.transaction().unwrap();
+    tx.execute("INSERT INTO runs(kind,status) VALUES ('svg','done')", [])
+        .unwrap();
+    tx.execute("INSERT INTO run_pages(run_id,page_id,basis,status,result_file,preview_file) VALUES (?,'p1',?,'done',?,?)",
+        rusqlite::params![tx.last_insert_rowid(), new_basis, svg_file, svg_png]).unwrap();
+    store::append(&tx, &mut snapshot.deck, "采用新 SVG").unwrap();
+    tx.commit().unwrap();
+    let view = ops::workspace(temp.path()).unwrap();
+    assert_eq!(view["artifact_status"]["page_modes"]["p1"], "svg");
+    assert_eq!(view["deck"]["pages"][0]["preview"], svg_png);
+    assert_eq!(view["deck"]["pages"][0]["svg_preview"], svg_png);
+    assert_eq!(
+        ops::get(temp.path(), Some(&["p1".into()])).unwrap()["deck"]["pages"][0]["preview"],
+        svg_png
+    );
 }

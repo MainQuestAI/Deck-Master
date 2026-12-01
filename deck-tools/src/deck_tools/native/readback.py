@@ -91,10 +91,12 @@ def _omitted_column_label_ids(page):
     }
 
 
-def readback(pptx, pages):
+def readback(pptx, pages, *, slide_indices=None):
     from ..compiler.native import notes_records, normalize_notes
 
     notes = notes_records(Path(pptx).read_bytes())
+    if slide_indices is not None:
+        notes = [notes[index - 1] for index in slide_indices if index <= len(notes)]
     findings = check_notes_and_count(
         notes,
         [(page["id"], page.get("notes", "")) for page in pages],
@@ -102,7 +104,8 @@ def readback(pptx, pages):
     )
     with zipfile.ZipFile(pptx) as archive:
         for index, (page, _actual) in enumerate(zip(pages, notes), 1):
-            root = etree.fromstring(archive.read(f"ppt/slides/slide{index}.xml"))
+            slide_index = slide_indices[index - 1] if slide_indices is not None else index
+            root = etree.fromstring(archive.read(f"ppt/slides/slide{slide_index}.xml"))
             atoms = visible_atoms(projection(page))
             omitted = _omitted_column_label_ids(page)
             if omitted:
@@ -188,7 +191,13 @@ def detect_missing_visual_objects(
             grid_w = min(_ANALYSIS_WIDTH, max(1, src_img.width))
             grid_h = max(1, round(grid_w * src_img.height / max(1, src_img.width)))
             src_rgb = src_img.convert("RGB").resize((grid_w, grid_h), Image.Resampling.BILINEAR)
-            rnd_rgb = rnd_img.convert("RGB").resize((grid_w, grid_h), Image.Resampling.BILINEAR)
+            # The slide may have a different aspect ratio than this page's canvas.
+            # Compare only the centered canvas region, excluding the added margins.
+            scale = min(rnd_img.width / canvas_w, rnd_img.height / canvas_h)
+            left = (rnd_img.width - canvas_w * scale) / 2
+            top = (rnd_img.height - canvas_h * scale) / 2
+            rendered_canvas = rnd_img.crop((round(left), round(top), round(left + canvas_w * scale), round(top + canvas_h * scale)))
+            rnd_rgb = rendered_canvas.convert("RGB").resize((grid_w, grid_h), Image.Resampling.BILINEAR)
             src_bytes = src_rgb.tobytes()
             rnd_bytes = rnd_rgb.tobytes()
     except (OSError, ValueError, KeyError, TypeError):

@@ -40,24 +40,24 @@ Rust 仅通过子进程数组参数调用 `deck_tools`，不嵌入 Python。方�
 | 本机服务仅绑 `127.0.0.1` 并严校 Host / Origin（§5.2） | 跨站请求篡改本地作品 |
 | 导出清洗（本机路径、内部 ID、图片元数据、Zip 上限） | 交付文件泄露本机信息或损坏 |
 
-## 3. 存储与数据模型（格式版本 8）
+## 3. 存储与数据模型（格式版本 9）
 
 项目目录固定布局：`<project>/.deck/deck.db`（SQLite WAL + `BEGIN IMMEDIATE` 短事务 + `busy_timeout`）、`.deck/files/<sha256>.<ext>`（不可变内容寻址附件）、`.deck/work/<run_id>/`（可删除 Host 工作目录）。
 
 | 表 | 关键列 |
 | --- | --- |
 | `versions` | `id`（自增，最大即当前版本）、`created_at`、`summary`、`deck_json` |
-| `runs` | `id`、`kind`（`image/svg/native`）、`status`（`open/done/cancelled`）、`max_calls`、`calls_used`、`created_at` |
+| `runs` | `id`、`kind`（`image/svg/native`）、`status`（`open/done/cancelled`）、`max_calls`、`calls_used`、`start_version_id`（可空）、`created_at` |
 | `run_pages` | `(run_id, page_id)`、`basis`、`status`（`pending/started/done/unadopted`）、`result_file`、`preview_file` |
 | `builds` | `id`、`version_id`、`input_digest`、`pptx_file`、`findings_json`、`missing_pages`、`created_at` |
 | `reviews` | `id`、`version_id`、`page_id`、`reviewer`、`method`（`self_check/other_model/human`）、`text`、`status`（`open/resolved`）、`created_at`、`resolved_at`、`record_kind`（`comment/content_review`）、`snapshot_json`、`checks_json` |
 
-- **格式版本（`PRAGMA user_version = 8`）**：高版本直接拒绝并提示升级 `deck`。`<6` 打开时迁至 `6`；`6`/`7` 读取、`run start`、构建与导出均保持只读不写盘，在首次追加版本写入时同事务升级到 `8`（v7 加 `reviews` 三列；v8 为 `style.theme` 向后兼容可选字段，无 DDL 变更）。新建与导入直接建为格式 8。
+- **格式版本（`PRAGMA user_version = 9`）**：高版本拒绝并提示升级 `deck`。`<6` 打开时迁至 `6`；`6`/`7`/`8` 的读取不升级。v8 首次写事务升级到 v9，仅新增可空 `runs.start_version_id INTEGER`；v6/v7 在追加版本或启动新 run 时一并补齐既有迁移。新建与导入直接建为格式 9。迁移和业务写入同事务，失败回滚；旧 run 的起始版本为 `NULL`，不推测或回填。
 - **`deck_json` 核心结构**：
   - `brief`：`title, audience, task_type, goal, constraints, page_limit, decision, concerns, narrator:{role,tone}`
   - `materials[]`：`{id, name, file, text_file, status:"read|needs_tool"}`
   - `framing`：`thesis, pillars:[{title,points}], facts, assumptions, questions, storyline`
-  - `style`：`canvas`（默认 `1280×720 px` / `13.333×7.5 in`）、`palette`、`fonts`、`assets:[{id,file,pages?,source?,license?}]`、`theme?:{file,name,layout_count,slide_size_in}`
+  - `style`：`canvas`（默认 `1280×720 px` / `13.333×7.5 in`）、`palette`、`fonts`、`assets:[{id,file,pages?,source?,license?}]`、`theme?: string`（已清洗 PPTX 附件引用）
   - `pages[]`：`id, purpose, layout, content, notes, todo, refs, kind`（`judgment|explanation|reference|teaching|""`）、`argument`（`{reasons,evidence:[{text,ref?,gap?}],reasoning,rebuttal}`）、`image, svg, native, preview`
 - **只读派生字段**：`get` / `show` / `GET /api/deck` 附加计算字段 `writing_brief`、`outline`、`gap_list`（证据 `gap` 在前、`todo` 在后，原文不去重），`put` 拒绝回传这三项。
 - **制作依据（`BasisInput`）**：与全模型解耦的显式投影结构，素材仅按 `(id, file)` 排序投影。新 image 存 `img-v2:<sha256>`（content + layout + purpose + 投影 style）；新 svg/native 存 `svg-v3:<sha256>`（加 image 文件）。兼容旧裸 hash、`svg-v2` 与 `imported`；无法识别的前缀不崩溃，标记 `basis_unreadable: true`。
@@ -74,19 +74,21 @@ Rust 仅通过子进程数组参数调用 `deck_tools`，不嵌入 Python。方�
 
 - 每类 `kind` 同时最多一个 `open` run。`run start` 仅强校验本次目标页字段（页面存在、`content.title`/`purpose`/`layout` 非空、`kind` 合法，判断页至少一条带非空白 `ref` 或 `gap` 且互斥的证据），报错返回空字段骨架不填假值；缺失 `brief`/`framing` 决策框架项不阻断，转为顶层 `warnings`。
 - `run call` 仅用于 `image`：写事务内核对 run 为 `open`、未超 `max_calls`（默认页数×2）、目标页当前 `basis` 未变，已处于 `started`（结果未知）需 `--retry`。
-- `run result` 交回结果：首次 `image` 在 `open` 且依据未变时自动采用；重交、取消后或依据已变均保存为 `unadopted` 候选。`native` 始终保存为 `unadopted` 候选并返回 `render_png` 与并排图；`run adopt` 对 `native` 要求非空白 `--note`（纯确认语返回 `note_unspecific` 提示）。
+- `run start` 在同一事务保存启动版本 `start_version_id`，原图起点和 native 正文/裁图/校验依据从该历史版本读取，不依赖可删除的 `work/` 文件。旧 run 起始版本为 `NULL` 时，生图保留候选、native 回退当前页校验。
+- `run result` 交回结果：首次 `image` 在 `open`、依据未变且原图仍与启动版本一致时自动采用；重交、取消后或依据已变均保存为 `unadopted` 候选。`native` 始终保存为 `unadopted` 候选并返回 `render_png` 与并排图；`run adopt` 对 `native` 要求非空白 `--note`（纯确认语返回 `note_unspecific` 提示）。
 - `deck icon search <query>`、`deck run crop`、`deck run validate` 为一等 CLI 命令，分别封装 Tabler 图标检索、原图局部裁片与 `plan v1` 预检。native 警告（`repeated_atom`/`orphan_column_label`/`canvas_not_original`/`shared_layout`/`note_unspecific`）均不阻断且不改回读 `status`。
 
 ### 4.3 构建、母版主题与审阅
 
-- **原生与混合构建**：`deck build` 使用纯 Python `python-pptx` 原生生成（无 Node.js 依赖），按每页优先已采用 `native`、否则已采用 `svg` 的规则支持纯 native、纯 SVG 及混合模式（`build_mode: native|svg|mixed|empty` 与 `page_modes`）；SVG 图标经 `rsvg-convert` 渲染 PNG 备用图。无参建页时报错不写 `builds`；`missing_pages`、`stale_pages`、`stale_images` 及 `warnings`（`stale_image`、`shared_layout`）只提示不阻断。
-- **企业母版主题**：`deck style theme set <template.pptx>` 清洗模板（仅保留母版、版式、主题，剥离模板示例页与元数据）并存入项目，`build` 时优先应用；`style theme clear` 恢复默认 16:9 空白母版。
+- **原生与混合构建**：`deck build` 使用纯 Python `python-pptx` 原生生成（无 Node.js 依赖），按每页优先已采用 `native`、否则已采用 `svg`，只有 SVG 依据仍匹配且 native 已过期时选择 SVG 的规则支持纯 native、纯 SVG 及混合模式（`build_mode: native|svg|mixed|empty` 与 `page_modes`）；SVG 图标经 `rsvg-convert` 渲染 PNG 备用图；缺少工具或备用图渲染失败时保留 SVG 并返回 `svg_png_fallback` 警告。单页预览与整套输出使用同一目标物理画布；有母版按其真实宽高，无母版按 `style.canvas`，独立工具未传目标时才沿用首页比例。每页取 `min(slide_w/canvas_w, slide_h/canvas_h)` 等比居中。各页像素尺寸无需相同。无参建页时报错不写 `builds`；`missing_pages`、`stale_pages`、`stale_images` 及 `warnings`（`stale_image`、`shared_layout`）只提示不阻断。
+- **企业母版主题**：`deck style theme set <template.pptx>` 清洗模板（仅保留母版、版式、主题，剥离模板示例页与元数据）并存入项目，`build` 时优先应用；`put` 写入新主题引用也执行同一清洗；构建和预览在临时副本清洗历史主题，不原地修改旧附件。`style theme clear` 使用作品 `style.canvas` 的空白母版。native 的 `background: "none"` 不写页面底色，透出母版；RGB 值显式铺底。模板已有媒体名保留，新图标使用未占用部件名。
+- **回读与预览**：混合构建在导出清洗前，对 SVG 页复用纯 SVG 的文字可见性、atom、表格归属、节点关系和越界检查；native 页沿用 native 回读。WebUI 与 `get` 的预览随实际选用的产物解析，native 取包内 `render_png`，SVG 优先取所在版本保存的 SVG 预览，缺失时按文件与依据查找候选或历史预览；采用时因画布或主题变化重新生成的预览不被旧候选覆盖。缺少对应预览时不借用另一种产物的图片，也不在读取时渲染。`shared_layout` 只计算构建来源版本中实际参建的 native 页。
 - **导出与出稿审稿**：`export pptx` 优先匹配当前 `build_digest` 的最新构建，否则回退最近历史成品并标 `input_changed`。`review add --method` 必填（`self_check/other_model/human`）；`--record content_review` 记录六项结论及当前版本与框架快照。PPTX 的 `content_review` 对应构建来源版本，`current_content_review` 单独描述当前稿。
 
 ### 4.4 `deck-tools` 与本地自包含安装
 
-- `deck-tools` 入口 `python -m deck_tools <cmd> <job.json>`：支持 `read-source`、`atoms`、`normalize-image`、`check-page`、`build`、`native`（`validate-plan/render/assemble/crop/search-icons`）、`theme-clean`、`sanitize`、`doctor`。Rust 调用时隔离环境（`-P`、`PYTHONSAFEPATH=1`、临时 `cwd`、可配超时），未设 `DECK_TOOLS_PYTHON` 时仅定位当前真实二进制所属安装目录 venv。
-- `scripts/install.sh` 支持源码安装（默认 `--from-source`）与预编译包（`--archive` / `--version`，远端强制 `--sha256`，包内必含 `bin/deck`、`wheels/deck_tools-*.whl`、`requirements.lock`、`deck-skill/`）。安装到 `<prefix>/share/deck/installations/<id>` 并原子切换 `current`，将四角色目录软链到 `~/.codex/skills`（或 `--skills-root`）；非托管路径占用时写前退出 2；末尾自动跑 `deck doctor`（缺工具仅警告）。CI 覆盖 Ubuntu `core` + `render` 与 `macos-15`；`release.yml` 按 tag 构建并校验预编译包。
+- `deck-tools` 入口 `python -m deck_tools <cmd> <job.json>`：支持 `read-source`、`atoms`、`normalize-image`、`check-page`、`build`、`validate-plan`、`render`、`assemble`、`crop`、`icon-search`、`sanitize-template`、`sanitize`、`doctor`。Rust 调用时隔离环境（`-P`、`PYTHONSAFEPATH=1`、临时 `cwd`、可配超时），含路径的相对 `DECK_TOOLS_PYTHON` 在切换临时工作目录前转为绝对路径，裸命令沿用 PATH；未设变量时仅定位当前真实二进制所属安装目录 venv。Zip 成员读取沿用 50 MiB 单成员、200 MiB 累计和压缩比 100 的上限，累计覆盖同一读者实际消费的部件；不读取的材料媒体不计入。
+- `scripts/install.sh` 支持源码安装（默认 `--from-source`）与预编译包（`--archive` / `--version`，远端强制 `--sha256`，包内必含 `bin/deck`、`wheels/deck_tools-*.whl`、`requirements.lock`、`deck-skill/`）。安装到 `<prefix>/share/deck/installations/<id>` 并原子切换 `current`，将四角色目录软链到 `~/.codex/skills`（或 `--skills-root`）；非托管路径占用时写前退出 2；末尾自动跑 `deck doctor`（缺工具仅警告）。`--sha256` 接受裸摘要和单包/多包清单，按压缩包原文件名唯一匹配；缺失或重名拒绝安装。CI 覆盖 Ubuntu `core` + `render` 与 `macos-15`；`release.yml` 按 tag 构建并校验预编译包；发布 job 显式绑定仓库，仅在查询 Release 返回 HTTP 404 时创建，鉴权和网络错误直接失败。
 
 ## 5. CLI / HTTP 接口、WebUI 与错误码
 
@@ -114,17 +116,21 @@ CLI 支持全局 `--error-format text|json`（默认 `text`）；`json` 与 HTTP
 | --- | --- |
 | `GET /api/deck` | 同事务返回 `{workspace_id, version, deck, artifact_status, runs, history, reviews, open_reviews_total, content_review}` |
 | `PUT /api/deck?base=N` | 裸 patch 保存；冲突返回 409 与字段级冲突单元 |
+| `GET /api/versions?before=N&limit=50`、`GET /api/runs?before=N&limit=20` | 继续读取更早版本/已结束任务，返回 `{items,next_before,workspace_id}`，单页最多 500 条，无历史总量截断 |
+| `GET /api/runs/{id}` | 读取选中任务的最新候选状态 |
 | `GET /api/versions/{v}` / `POST /api/restore/{v}` | 只读历史版本快照 / 恢复历史版本为新版本 |
 | `GET\|POST /api/reviews`、`GET /api/reviews/{id}`、`POST /api/reviews/{id}/resolve` | 读取或添加人工意见（服务端强制 `method=human`）及标记已处理 |
 | `POST /api/pages/{page}/image` | 上传单页原图（PNG/JPEG ≤ 8 MiB，EXIF 归一，不覆盖并发文本修改） |
 | `POST /api/runs/{id}/cancel`、`POST /api/runs/{id}/adopt/{page}` | 取消 run / 手动采用候选（`{expected_file?, note?}`） |
 | `POST /api/build`、`GET /api/builds/{id}` | 执行构建 / 读取持久化构建回读详情 |
-| `GET /api/export/{md\|pptx}`、`GET /api/files/{sha}` | 导出可读稿或成品（状态放 `X-Deck-Status`）/ 读取只读附件 |
+| `GET /api/export/{md\|pptx}`、`GET /api/files/{sha}` | 默认直接下载；`Accept: application/json` 返回 `{text,status}`（MD）或 `{url,status}`（PPTX，不可变附件 URL）。`X-Deck-Status` 仅放编号、版本、模式和输入变化等短标量 |
 
-WebUI 覆盖意图与论证编辑、字段级冲突对照、面向 Host 的单页交接、native/SVG/image 同页固定比对与带结论采用、交付连续性（历史构建审阅与当前审阅分列）及按 `workspace_id` 隔离的 `sessionStorage` 草稿恢复。浏览器不直接启动生图或重建任务，外部 Host 协议见 [host-contract.md](../../host-contract.md)。
+所有 WebUI `PUT`/`POST` 请求携带读取时的 `X-Deck-Workspace`；缺失为 400，作品不匹配为 409 `workspace_mismatch`，进入用例前拒绝。可带此头约束历史读取和下载。ETag 纳入作品身份、全部 open run 与所请求的近期已结束 run 的所有页面，不以固定 100/200 条截断。工作区切换时重建界面状态、终止旧请求，旧草稿只留在旧作品存储键；旧响应不触发新作品下载或提示。干净草稿重开时读取最新正文，有改动的草稿保留；源页面已删除时保留已有草稿，供只读查看。
+
+WebUI 覆盖意图与论证编辑、字段级冲突对照、面向 Host 的单页交接、native/SVG/image 同页固定比对与带结论采用、交付连续性（历史构建审阅与当前审阅分列）及按 `workspace_id` 隔离的 `sessionStorage` 草稿恢复。版本和任务列表可继续加载，轮询保留已加载的旧记录；比对旧任务前刷新候选。交付页随 ETag 刷新默认构建详情，已下载快照保持原样。浏览器不直接启动生图或重建任务，外部 Host 协议见 [host-contract.md](../../host-contract.md)。
 
 ## 6. 当前未验证边界
 
-- **目标桌面软件编辑往返**：PowerPoint / WPS 实际打开、编辑、保存并重开的端到端验证仍待在真实桌面环境完成（LibreOffice 渲染不替代）。
+- **桌面编辑往返**：本轮以本机 LibreOffice 实际打开、改字/移动对象/改表、保存、重开及渲染验证为准；验证版本与结果按实际执行记录。
 - **真实 Host 视觉人判与跨模型盲评**：机制与渲染测试只证明程序行为，不证明商业作品质量或视觉通过。
 - **边界项**：UNC 路径（`\\server\share`）未纳入本地路径清洗；Markdown 导出不做 PPTX 凭据清洗；iCloud 等同步目录存放 SQLite 未做专项验证；`codex app-server` 从 WebUI 直接触发 ImageGen 未实现。

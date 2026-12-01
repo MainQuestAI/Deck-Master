@@ -1,6 +1,6 @@
 use crate::error::{Error, Result};
-use crate::model::{Brief, Deck, Snapshot, Style};
-use crate::ops::build::{artifact_status, default_build};
+use crate::model::{Brief, Deck, Page, Snapshot, Style};
+use crate::ops::build::{artifact_status, default_build, page_build_mode};
 use crate::ops::review::{page_review_count, reviews};
 use crate::ops::run::runs_paged;
 use crate::store::{self, Store};
@@ -28,9 +28,17 @@ pub fn new(project: &Path, title: String) -> Result<Snapshot> {
 }
 
 pub fn get(project: &Path, pages: Option<&[String]>) -> Result<Value> {
-    let store = Store::open(project)?;
-    let snapshot = store.current()?;
-    snapshot_value(&snapshot, pages)
+    let mut store = Store::open(project)?;
+    let root = store.root.clone();
+    let tx = store.read_transaction()?;
+    let snapshot = store::current(&tx)?;
+    let mut value = snapshot_value(&snapshot, pages)?;
+    resolve_previews(&tx, &root, &snapshot.deck, &mut value)?;
+    // Keep the CLI page shape compatible with get/edit/put round trips.
+    for page in value["deck"]["pages"].as_array_mut().into_iter().flatten() {
+        page.as_object_mut().map(|page| page.remove("svg_preview"));
+    }
+    Ok(value)
 }
 
 pub fn version_get(project: &Path, version: i64) -> Result<Snapshot> {
@@ -41,6 +49,83 @@ pub fn version_get(project: &Path, version: i64) -> Result<Snapshot> {
     let deck = store::load_optional(&store.connection, version)?
         .ok_or_else(|| Error::Missing(format!("版本 {version} 不存在；请从版本历史中重新选择")))?;
     Ok(Snapshot { version, deck })
+}
+
+fn native_preview(root: &Path, page: &Page) -> Option<String> {
+    let file = page.native.as_ref()?;
+    let path = store::file_path(root, &file.file).ok()?;
+    let pack: super::native::NativePack =
+        serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    Some(pack.render_png)
+}
+
+fn legacy_svg_preview(root: &Path, page: &Page) -> Option<String> {
+    let preview = page.preview.as_ref()?;
+    if page.native.is_some() {
+        let native = native_preview(root, page)?;
+        if &native == preview {
+            return None;
+        }
+    }
+    Some(preview.clone())
+}
+
+fn resolve_previews(
+    connection: &rusqlite::Connection,
+    root: &Path,
+    deck: &Deck,
+    value: &mut Value,
+) -> Result<()> {
+    use rusqlite::OptionalExtension;
+    for output in value["deck"]["pages"].as_array_mut().into_iter().flatten() {
+        let Some(page) = output["id"].as_str().and_then(|id| deck.page(id)) else {
+            continue;
+        };
+        let mut svg_preview = None;
+        if let Some(svg) = &page.svg {
+            // Adoption may render the same SVG against a new canvas or theme.
+            // Keep each version's preview instead of replacing it with the candidate's.
+            svg_preview = legacy_svg_preview(root, page);
+            if svg_preview.is_none() {
+                svg_preview = connection.query_row(
+                "SELECT rp.preview_file FROM run_pages rp JOIN runs r ON r.id=rp.run_id WHERE r.kind='svg' AND rp.page_id=?1 AND rp.result_file=?2 AND rp.basis=?3 AND rp.preview_file IS NOT NULL ORDER BY r.id DESC LIMIT 1",
+                rusqlite::params![page.id, svg.file, svg.basis], |row| row.get::<_, String>(0)).optional()?;
+            }
+            if svg_preview.is_none() {
+                let mut query =
+                    connection.prepare("SELECT deck_json FROM versions ORDER BY id DESC")?;
+                let mut rows = query.query([])?;
+                while let Some(row) = rows.next()? {
+                    let historical: Deck = serde_json::from_str(&row.get::<_, String>(0)?)?;
+                    if let Some(old) = historical
+                        .page(&page.id)
+                        .filter(|old| old.svg.as_ref() == Some(svg))
+                    {
+                        svg_preview = legacy_svg_preview(root, old);
+                        if svg_preview.is_some() {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        output["preview"] = json!(match page_build_mode(deck, page) {
+            Some("native") => native_preview(root, page),
+            Some("svg") => svg_preview.clone(),
+            _ => None,
+        });
+        output["svg_preview"] = json!(svg_preview);
+    }
+    Ok(())
+}
+
+pub fn version_view(project: &Path, version: i64) -> Result<Value> {
+    let store = Store::open(project)?;
+    let snapshot = version_get(project, version)?;
+    let mut value = serde_json::to_value(&snapshot)?;
+    value["artifact_status"] = artifact_status(&snapshot.deck)?;
+    resolve_previews(&store.connection, &store.root, &snapshot.deck, &mut value)?;
+    Ok(value)
 }
 
 fn snapshot_value(snapshot: &Snapshot, pages: Option<&[String]>) -> Result<Value> {
@@ -111,7 +196,7 @@ fn etag_matches(header_value: &str, current: &str) -> bool {
     })
 }
 
-fn workspace_id(store_root: &Path, tx: &rusqlite::Transaction<'_>) -> String {
+fn workspace_id(store_root: &Path, tx: &rusqlite::Connection) -> String {
     use sha2::{Digest, Sha256};
     let canonical = store_root
         .canonicalize()
@@ -131,6 +216,11 @@ fn workspace_id(store_root: &Path, tx: &rusqlite::Transaction<'_>) -> String {
     digest[..16].to_owned()
 }
 
+pub fn project_workspace_id(project: &Path) -> Result<String> {
+    let store = Store::open(project)?;
+    Ok(workspace_id(&store.root, &store.connection))
+}
+
 pub fn workspace_with_etag(
     project: &Path,
     query: WorkspaceQuery,
@@ -141,13 +231,15 @@ pub fn workspace_with_etag(
     // A deferred read transaction keeps the polling response on one snapshot,
     // without reserving SQLite's writer slot.
     let tx = store.read_transaction()?;
-    let etag = store::workspace_etag(&tx, query.runs_limit, query.history_limit)?;
+    let identity = workspace_id(&store_root, &tx);
+    let etag = store::workspace_etag(&tx, &identity, query.runs_limit, query.history_limit)?;
     if if_none_match.is_some_and(|tag| etag_matches(tag, &etag)) {
         return Ok((etag, None));
     }
     let snapshot = store::current(&tx)?;
     let mut value = snapshot_value(&snapshot, None)?;
-    value["workspace_id"] = json!(workspace_id(&store_root, &tx));
+    value["workspace_id"] = json!(identity);
+    resolve_previews(&tx, &store_root, &snapshot.deck, &mut value)?;
     value["default_build"] = match default_build(&tx, &snapshot.deck)? {
         Some(mut selected) => {
             selected.as_object_mut().map(|value| value.remove("file"));
@@ -181,6 +273,53 @@ pub fn workspace_with_etag(
 pub fn workspace(project: &Path) -> Result<Value> {
     let (_, value) = workspace_with_etag(project, WorkspaceQuery::default(), None)?;
     value.ok_or_else(|| Error::Tool("工作区快照意外为空".into()))
+}
+
+pub fn workspace_page(
+    project: &Path,
+    kind: &str,
+    before: Option<i64>,
+    limit: usize,
+) -> Result<Value> {
+    let mut store = Store::open(project)?;
+    let root = store.root.clone();
+    let tx = store.read_transaction()?;
+    let identity = workspace_id(&root, &tx);
+    let (items, next) = if kind == "runs" {
+        let snapshot = store::current(&tx)?;
+        let (items, next) = super::run::closed_runs_page(&tx, &snapshot.deck, before, limit)?;
+        (json!(items), next)
+    } else {
+        let mut query = tx.prepare("SELECT id,created_at,summary FROM versions WHERE (?1 IS NULL OR id<?1) ORDER BY id DESC LIMIT ?2")?;
+        let mut rows = query
+            .query_map(rusqlite::params![before, limit as i64 + 1], |row| {
+                Ok(store::Version {
+                    id: row.get(0)?,
+                    created_at: row.get(1)?,
+                    summary: row.get(2)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let more = rows.len() > limit;
+        rows.truncate(limit);
+        let next = if more {
+            rows.last().map(|row| row.id)
+        } else {
+            None
+        };
+        (json!(rows), next)
+    };
+    Ok(json!({"workspace_id":identity,"items":items,"next_before":next}))
+}
+
+pub fn workspace_run(project: &Path, id: i64) -> Result<Value> {
+    let mut store = Store::open(project)?;
+    let tx = store.read_transaction()?;
+    let current = store::current(&tx)?;
+    super::run::runs(&tx, &current.deck, Some(id))?
+        .into_iter()
+        .next()
+        .ok_or_else(|| Error::Missing(format!("任务 {id} 不存在")))
 }
 
 const KNOWN_FILE_EXTENSIONS: &[&str] = &[
