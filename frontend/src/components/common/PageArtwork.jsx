@@ -11,7 +11,13 @@ export default function PageArtwork({ page, layer }) {
   const status = workspace.artifact_status;
   const stale = (layer === 'original' ? status.stale_images : status.stale_pages).includes(page.id);
   const isNativePreview = layer !== 'original' && isNativePage(page, status);
-  const layerLabel = layer === 'original' ? '原图' : isNativePreview ? '原生渲染预览' : 'SVG 预览';
+  const layerLabel = layer === 'original'
+    ? '原图'
+    : isNativePreview
+      ? '原生渲染预览'
+      : status?.build_mode === 'empty'
+        ? '可编辑页预览'
+        : 'SVG 预览';
   const url = fileUrl(reference);
   return <div className="s4-artwork">
     {stale && <p><span className="badge warn">{layerLabel}依据已变</span></p>}

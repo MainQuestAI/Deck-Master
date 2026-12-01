@@ -1,6 +1,6 @@
 import { isPageDraftDirty } from '../../api.js';
 import { PAGE_KIND_LABELS, evidenceMode, missingPageHints } from '../../schema/fields.js';
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useDeckMaster } from '../../context/DeckMasterContext';
 import FieldConflictDiff from '../common/FieldConflictDiff';
 import PageContent from '../common/PageContent';
@@ -8,6 +8,13 @@ import ContentEditor from '../editor/ContentEditor';
 import { Field, TextList } from '../editor/EditorFields';
 import useDialogFocus from './useDialogFocus';
 import HistoryPanel from '../history/HistoryPanel.jsx';
+
+const EDITOR_SECTIONS = [
+  ['all', '全部字段'],
+  ['content', '正文内容'],
+  ['argument', '页型与论证'],
+  ['notes', '讲稿与属性'],
+];
 
 function ArgumentSummary({ kind, argument }) {
   return <>
@@ -26,6 +33,13 @@ function ArgumentSummary({ kind, argument }) {
 
 export default function DrawerPanel() {
   const { drawer, closeDrawer, drafts, currentPage, updateDraft, saveDraft, rebaseDraft, discardDraft, workspace, busy, actionError } = useDeckMaster();
+  const [section, setSection] = useState('all');
+  const bodyRef = useRef(null);
+  useEffect(() => { setSection('all'); }, [drawer, currentPage]);
+  const selectSection = next => {
+    setSection(next);
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  };
   const panel = useDialogFocus(!!(drawer && workspace), closeDrawer);
   if (!drawer || !workspace) return null;
   const draft = drafts[currentPage];
@@ -34,7 +48,7 @@ export default function DrawerPanel() {
   const title = drawer === 'history' ? '版本历史与正文对比' : deleted ? '查看未保存输入' : '修改正文与讲稿';
   return <div className="drawer-backdrop open"><section ref={panel} tabIndex={-1} className="drawer-panel open wide" role="dialog" aria-modal="true" aria-label={title}>
     <div className="drawer-head"><h2>{title}</h2><button className="button" onClick={closeDrawer}>{drawer === 'editor' ? '收起并保留输入' : '关闭'}</button></div>
-    <div className="drawer-body">
+    <div className="drawer-body" ref={bodyRef}>
       {actionError && <p className="s4-message" role="alert">{actionError}</p>}
       {drawer === 'history' ? <HistoryPanel /> : deleted ? <>
         <p className="s4-message">当前页面已不存在。以下输入只读，可选中复制，转移后再放弃。</p>
@@ -60,20 +74,39 @@ export default function DrawerPanel() {
             </>;
           })()}
         </section>}
+        <div className="drawer-section-tabs" role="tablist" aria-label="编辑分区筛选">
+          {EDITOR_SECTIONS.map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={section === key}
+              className={`button tiny ${section === key ? 'primary' : ''}`}
+              onClick={() => selectSection(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <fieldset disabled={busy.save} className="s4-fieldset">
-          <ContentEditor
-            content={page.content}
-            change={content => updateDraft({ ...page, content })}
-            kind={page.kind ?? ''}
-            onKindChange={kind => updateDraft({ ...page, kind })}
-            argument={page.argument ?? null}
-            onArgumentChange={argument => updateDraft({ ...page, argument })}
-          />
-          <Field label="本页目的" value={page.purpose} onChange={purpose => updateDraft({ ...page, purpose })} />
-          <Field label="版式要求" value={page.layout} onChange={layout => updateDraft({ ...page, layout })} />
-          <Field label="讲稿" value={page.notes} multiline onChange={notes => updateDraft({ ...page, notes })} />
-          <TextList label="待补" items={page.todo} change={todo => updateDraft({ ...page, todo })} />
-          <TextList label="出处" items={page.refs} change={refs => updateDraft({ ...page, refs })} />
+          {(section === 'all' || section === 'content' || section === 'argument') && (
+            <ContentEditor
+              section={section}
+              content={page.content}
+              change={content => updateDraft({ ...page, content })}
+              kind={page.kind ?? ''}
+              onKindChange={kind => updateDraft({ ...page, kind })}
+              argument={page.argument ?? null}
+              onArgumentChange={argument => updateDraft({ ...page, argument })}
+            />
+          )}
+          {(section === 'all' || section === 'notes') && <>
+            <Field label="本页目的" value={page.purpose} onChange={purpose => updateDraft({ ...page, purpose })} />
+            <Field label="版式要求" value={page.layout} onChange={layout => updateDraft({ ...page, layout })} />
+            <Field label="讲稿" value={page.notes} multiline onChange={notes => updateDraft({ ...page, notes })} />
+            <TextList label="待补" items={page.todo} change={todo => updateDraft({ ...page, todo })} />
+            <TextList label="出处" items={page.refs} change={refs => updateDraft({ ...page, refs })} />
+          </>}
         </fieldset>
         {(() => {
           const hints = missingPageHints(page);

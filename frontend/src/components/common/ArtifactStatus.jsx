@@ -10,15 +10,17 @@ export default function ArtifactStatus({ status }) {
     ? '缺原生还原'
     : mode === 'mixed'
       ? '混合构建 · 缺可编辑页'
-      : '缺 SVG';
+      : mode === 'empty'
+        ? '缺可编辑页'
+        : '缺 SVG';
   const staleLabel = mode === 'native'
     ? '原生还原依据已变'
-    : mode === 'mixed'
+    : mode === 'mixed' || mode === 'empty'
       ? '可编辑页依据已变'
       : 'SVG 依据已变';
   const incompleteLabel = mode === 'native'
     ? '旧原生还原依据未记录目的和布局'
-    : mode === 'mixed'
+    : mode === 'mixed' || mode === 'empty'
       ? '旧可编辑页依据未记录目的和布局'
       : '旧 SVG 依据未记录目的和布局';
   return <div className="s4-status" aria-live="polite">
