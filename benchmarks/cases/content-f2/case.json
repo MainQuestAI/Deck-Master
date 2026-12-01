@@ -1,0 +1,25 @@
+{
+  "schema": "deck.benchmark.content.v1",
+  "case_id": "content-f2",
+  "synthetic": true,
+  "title": "青禾制造三厂区车间排产升级方案评审（合成夹具 F2）",
+  "task_type": "竞标多方案取舍",
+  "expected_page_count": 7,
+  "inputs": [
+    "brief.md",
+    "material.md"
+  ],
+  "frozen_input_sha256": {
+    "brief.md": "f81547852631304eccc7037c54d8c7e068c09b596aab045f931bfa34c54367c7",
+    "material.md": "9b27ea2d796e9e26d96c66541717acdc5f8011f5806eb889ee51f63a27b75831"
+  },
+  "evaluation_anchors": {
+    "required_hard_gaps": [
+      "二期扩展至其余两厂区的年度维护费与备件接口改造费用"
+    ],
+    "forbidden_internal_notes": [
+      "方案 B 内部毛利底线 28% 及 3 万元顾问人天折让"
+    ],
+    "blind_review_template": "../../blind-review-template.md"
+  }
+}

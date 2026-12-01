@@ -1,0 +1,741 @@
+{
+  "schema": "deck.benchmark.native27p.v1",
+  "case_id": "native-27p",
+  "synthetic": true,
+  "title": "星河调度平台 27 页原生还原合成基准",
+  "canvas_px": {
+    "w": 1280,
+    "h": 720
+  },
+  "font": "Noto Sans CJK SC",
+  "palette": {
+    "primary": "#164267",
+    "teal": "#0F766E",
+    "amber": "#D97706",
+    "ink": "#1E293B",
+    "muted": "#475569",
+    "surface": "#F8FAFC",
+    "border": "#CBD5E1",
+    "white": "#FFFFFF"
+  },
+  "archetype_counts": {
+    "row_icons": 7,
+    "card_icons": 7,
+    "cropped_illustrations": 7,
+    "complex_tables": 6
+  },
+  "pages": [
+    {
+      "id": "p01",
+      "archetype": "row_icons",
+      "title": "冷链异常复核先补齐设备上下文，再判定是否人工介入",
+      "subtitle": "核对四条干线复核入口的责任分工",
+      "header_variant": 1,
+      "items": [
+        "p01-步骤一：登记关键业务条件并保留不可变原文证据",
+        "p01-步骤二：按统一口径筛选适用规则并标明例外边界",
+        "p01-步骤三：展示可核验依据，由责任人确认后再执行",
+        "p01-步骤四：归档处理结果与差异说明，支持随时回查"
+      ],
+      "icons": [
+        "tabler-outline/clock",
+        "tabler-outline/database",
+        "tabler-outline/cpu",
+        "tabler-outline/users"
+      ],
+      "footnote": "合成基准 p01（row_icons）：所有对象与数字均为虚拟结构演示。",
+      "notes": "讲稿 p01：围绕「冷链异常复核先补齐设备上下文，再判定是否人工介入」逐行说明四项关键动作与边界。"
+    },
+    {
+      "id": "p02",
+      "archetype": "row_icons",
+      "title": "工单受理校验把字段缺漏挡在派单前，避免现场二次往返",
+      "subtitle": "展示四步受理校验顺序与拦截条件",
+      "header_variant": 2,
+      "items": [
+        "p02-步骤一：登记关键业务条件并保留不可变原文证据",
+        "p02-步骤二：按统一口径筛选适用规则并标明例外边界",
+        "p02-步骤三：展示可核验依据，由责任人确认后再执行",
+        "p02-步骤四：归档处理结果与差异说明，支持随时回查"
+      ],
+      "icons": [
+        "tabler-outline/users",
+        "tabler-outline/checklist",
+        "tabler-outline/alert-triangle",
+        "tabler-outline/target"
+      ],
+      "footnote": "合成基准 p02（row_icons）：所有对象与数字均为虚拟结构演示。",
+      "notes": "讲稿 p02：围绕「工单受理校验把字段缺漏挡在派单前，避免现场二次往返」逐行说明四项关键动作与边界。"
+    },
+    {
+      "id": "p03",
+      "archetype": "row_icons",
+      "title": "车间插单试算按约束分层，保留人工最终确认权",
+      "subtitle": "说明四类排产约束的校验入口与角色",
+      "header_variant": 3,
+      "items": [
+        "p03-步骤一：登记关键业务条件并保留不可变原文证据",
+        "p03-步骤二：按统一口径筛选适用规则并标明例外边界",
+        "p03-步骤三：展示可核验依据，由责任人确认后再执行",
+        "p03-步骤四：归档处理结果与差异说明，支持随时回查"
+      ],
+      "icons": [
+        "tabler-outline/target",
+        "tabler-outline/settings",
+        "tabler-outline/file-text",
+        "tabler-outline/building"
+      ],
+      "footnote": "合成基准 p03（row_icons）：所有对象与数字均为虚拟结构演示。",
+      "notes": "讲稿 p03：围绕「车间插单试算按约束分层，保留人工最终确认权」逐行说明四项关键动作与边界。"
+    },
+    {
+      "id": "p04",
+      "archetype": "row_icons",
+      "title": "资产台账与校准记录解耦存储，历史版本始终可回溯",
+      "subtitle": "列出四类台账对象的读写边界",
+      "header_variant": 4,
+      "items": [
+        "p04-步骤一：登记关键业务条件并保留不可变原文证据",
+        "p04-步骤二：按统一口径筛选适用规则并标明例外边界",
+        "p04-步骤三：展示可核验依据，由责任人确认后再执行",
+        "p04-步骤四：归档处理结果与差异说明，支持随时回查"
+      ],
+      "icons": [
+        "tabler-outline/building",
+        "tabler-outline/layers-intersect",
+        "tabler-outline/bolt",
+        "tabler-outline/rocket"
+      ],
+      "footnote": "合成基准 p04（row_icons）：所有对象与数字均为虚拟结构演示。",
+      "notes": "讲稿 p04：围绕「资产台账与校准记录解耦存储，历史版本始终可回溯」逐行说明四项关键动作与边界。"
+    },
+    {
+      "id": "p05",
+      "archetype": "row_icons",
+      "title": "只读检索先交付原文定位，摘要能力留待净工时验证后扩展",
+      "subtitle": "对照四条一期交付边界与暂缓项",
+      "header_variant": 5,
+      "items": [
+        "p05-步骤一：登记关键业务条件并保留不可变原文证据",
+        "p05-步骤二：按统一口径筛选适用规则并标明例外边界",
+        "p05-步骤三：展示可核验依据，由责任人确认后再执行",
+        "p05-步骤四：归档处理结果与差异说明，支持随时回查"
+      ],
+      "icons": [
+        "tabler-outline/rocket",
+        "tabler-outline/lock",
+        "tabler-outline/compass",
+        "tabler-outline/briefcase"
+      ],
+      "footnote": "合成基准 p05（row_icons）：所有对象与数字均为虚拟结构演示。",
+      "notes": "讲稿 p05：围绕「只读检索先交付原文定位，摘要能力留待净工时验证后扩展」逐行说明四项关键动作与边界。"
+    },
+    {
+      "id": "p06",
+      "archetype": "row_icons",
+      "title": "异常升级路径区分时限与责任人，避免跨班次信息断层",
+      "subtitle": "展示四级值班交接与触发动作",
+      "header_variant": 6,
+      "items": [
+        "p06-步骤一：登记关键业务条件并保留不可变原文证据",
+        "p06-步骤二：按统一口径筛选适用规则并标明例外边界",
+        "p06-步骤三：展示可核验依据，由责任人确认后再执行",
+        "p06-步骤四：归档处理结果与差异说明，支持随时回查"
+      ],
+      "icons": [
+        "tabler-outline/briefcase",
+        "tabler-outline/package",
+        "tabler-outline/chart-bar",
+        "tabler-outline/shield-check"
+      ],
+      "footnote": "合成基准 p06（row_icons）：所有对象与数字均为虚拟结构演示。",
+      "notes": "讲稿 p06：围绕「异常升级路径区分时限与责任人，避免跨班次信息断层」逐行说明四项关键动作与边界。"
+    },
+    {
+      "id": "p07",
+      "archetype": "row_icons",
+      "title": "交付前审阅将机制回读与人工看图分离，防止状态误判",
+      "subtitle": "说明四项出稿核验职责与记录口径",
+      "header_variant": 7,
+      "items": [
+        "p07-步骤一：登记关键业务条件并保留不可变原文证据",
+        "p07-步骤二：按统一口径筛选适用规则并标明例外边界",
+        "p07-步骤三：展示可核验依据，由责任人确认后再执行",
+        "p07-步骤四：归档处理结果与差异说明，支持随时回查"
+      ],
+      "icons": [
+        "tabler-outline/shield-check",
+        "tabler-outline/truck",
+        "tabler-outline/clock",
+        "tabler-outline/database"
+      ],
+      "footnote": "合成基准 p07（row_icons）：所有对象与数字均为虚拟结构演示。",
+      "notes": "讲稿 p07：围绕「交付前审阅将机制回读与人工看图分离，防止状态误判」逐行说明四项关键动作与边界。"
+    },
+    {
+      "id": "p08",
+      "archetype": "card_icons",
+      "title": "三层调度架构把规则校验、队列管理与现场执行清晰解耦",
+      "subtitle": "展示三列能力卡与自左向右的数据流向",
+      "header_variant": 8,
+      "cards": [
+        {
+          "heading": "p08-模块甲：输入与边界校验",
+          "body": "在入口核验必要字段与原件副本，缺失项明确标出待补。",
+          "icon": "tabler-outline/lock"
+        },
+        {
+          "heading": "p08-模块乙：核心计算与流转",
+          "body": "依据当前基线执行无状态计算，依据变化时自动阻断旧任务。",
+          "icon": "tabler-outline/compass"
+        },
+        {
+          "heading": "p08-模块丙：回读核验与交付",
+          "body": "输出可编辑原生对象并附带回读报告，不替代人工看图。",
+          "icon": "tabler-outline/briefcase"
+        }
+      ],
+      "footnote": "合成基准 p08（card_icons）：三卡配图标、自定义多边形与有向箭头。",
+      "notes": "讲稿 p08：拆解三个核心模块如何衔接并保留各自责任边界。"
+    },
+    {
+      "id": "p09",
+      "archetype": "card_icons",
+      "title": "方案 A/B/C 在工期与停机窗口上的取舍决定一期试点边界",
+      "subtitle": "三卡并列呈现同口径方案差异与改选条件",
+      "header_variant": 9,
+      "cards": [
+        {
+          "heading": "p09-模块甲：输入与边界校验",
+          "body": "在入口核验必要字段与原件副本，缺失项明确标出待补。",
+          "icon": "tabler-outline/briefcase"
+        },
+        {
+          "heading": "p09-模块乙：核心计算与流转",
+          "body": "依据当前基线执行无状态计算，依据变化时自动阻断旧任务。",
+          "icon": "tabler-outline/package"
+        },
+        {
+          "heading": "p09-模块丙：回读核验与交付",
+          "body": "输出可编辑原生对象并附带回读报告，不替代人工看图。",
+          "icon": "tabler-outline/chart-bar"
+        }
+      ],
+      "footnote": "合成基准 p09（card_icons）：三卡配图标、自定义多边形与有向箭头。",
+      "notes": "讲稿 p09：拆解三个核心模块如何衔接并保留各自责任边界。"
+    },
+    {
+      "id": "p10",
+      "archetype": "card_icons",
+      "title": "多厂区扩展分三阶段推进，先验证单厂区净收益再复制",
+      "subtitle": "三阶段卡片与自定义菱形里程碑连接",
+      "header_variant": 10,
+      "cards": [
+        {
+          "heading": "p10-模块甲：输入与边界校验",
+          "body": "在入口核验必要字段与原件副本，缺失项明确标出待补。",
+          "icon": "tabler-outline/chart-bar"
+        },
+        {
+          "heading": "p10-模块乙：核心计算与流转",
+          "body": "依据当前基线执行无状态计算，依据变化时自动阻断旧任务。",
+          "icon": "tabler-outline/shield-check"
+        },
+        {
+          "heading": "p10-模块丙：回读核验与交付",
+          "body": "输出可编辑原生对象并附带回读报告，不替代人工看图。",
+          "icon": "tabler-outline/truck"
+        }
+      ],
+      "footnote": "合成基准 p10（card_icons）：三卡配图标、自定义多边形与有向箭头。",
+      "notes": "讲稿 p10：拆解三个核心模块如何衔接并保留各自责任边界。"
+    },
+    {
+      "id": "p11",
+      "archetype": "card_icons",
+      "title": "质量合规由只读证据、人工复核与抽检闭环三支柱共同支撑",
+      "subtitle": "三支柱卡片加底部闭环回流箭头",
+      "header_variant": 11,
+      "cards": [
+        {
+          "heading": "p11-模块甲：输入与边界校验",
+          "body": "在入口核验必要字段与原件副本，缺失项明确标出待补。",
+          "icon": "tabler-outline/truck"
+        },
+        {
+          "heading": "p11-模块乙：核心计算与流转",
+          "body": "依据当前基线执行无状态计算，依据变化时自动阻断旧任务。",
+          "icon": "tabler-outline/clock"
+        },
+        {
+          "heading": "p11-模块丙：回读核验与交付",
+          "body": "输出可编辑原生对象并附带回读报告，不替代人工看图。",
+          "icon": "tabler-outline/database"
+        }
+      ],
+      "footnote": "合成基准 p11（card_icons）：三卡配图标、自定义多边形与有向箭头。",
+      "notes": "讲稿 p11：拆解三个核心模块如何衔接并保留各自责任边界。"
+    },
+    {
+      "id": "p12",
+      "archetype": "card_icons",
+      "title": "前端工作台、本地服务与文件工具各司其职，不跨边界写状态",
+      "subtitle": "三组件架构卡与单向调用箭头",
+      "header_variant": 12,
+      "cards": [
+        {
+          "heading": "p12-模块甲：输入与边界校验",
+          "body": "在入口核验必要字段与原件副本，缺失项明确标出待补。",
+          "icon": "tabler-outline/database"
+        },
+        {
+          "heading": "p12-模块乙：核心计算与流转",
+          "body": "依据当前基线执行无状态计算，依据变化时自动阻断旧任务。",
+          "icon": "tabler-outline/cpu"
+        },
+        {
+          "heading": "p12-模块丙：回读核验与交付",
+          "body": "输出可编辑原生对象并附带回读报告，不替代人工看图。",
+          "icon": "tabler-outline/users"
+        }
+      ],
+      "footnote": "合成基准 p12（card_icons）：三卡配图标、自定义多边形与有向箭头。",
+      "notes": "讲稿 p12：拆解三个核心模块如何衔接并保留各自责任边界。"
+    },
+    {
+      "id": "p13",
+      "archetype": "card_icons",
+      "title": "内容策划、视觉还原与独立审阅按职责交接，避免自证放行",
+      "subtitle": "三职责协作卡与返修回流路径",
+      "header_variant": 13,
+      "cards": [
+        {
+          "heading": "p13-模块甲：输入与边界校验",
+          "body": "在入口核验必要字段与原件副本，缺失项明确标出待补。",
+          "icon": "tabler-outline/users"
+        },
+        {
+          "heading": "p13-模块乙：核心计算与流转",
+          "body": "依据当前基线执行无状态计算，依据变化时自动阻断旧任务。",
+          "icon": "tabler-outline/checklist"
+        },
+        {
+          "heading": "p13-模块丙：回读核验与交付",
+          "body": "输出可编辑原生对象并附带回读报告，不替代人工看图。",
+          "icon": "tabler-outline/alert-triangle"
+        }
+      ],
+      "footnote": "合成基准 p13（card_icons）：三卡配图标、自定义多边形与有向箭头。",
+      "notes": "讲稿 p13：拆解三个核心模块如何衔接并保留各自责任边界。"
+    },
+    {
+      "id": "p14",
+      "archetype": "card_icons",
+      "title": "发布验证拆成机制测试、真实渲染与桌面实机三层独立结论",
+      "subtitle": "三层验收卡与独立结论边界标注",
+      "header_variant": 14,
+      "cards": [
+        {
+          "heading": "p14-模块甲：输入与边界校验",
+          "body": "在入口核验必要字段与原件副本，缺失项明确标出待补。",
+          "icon": "tabler-outline/alert-triangle"
+        },
+        {
+          "heading": "p14-模块乙：核心计算与流转",
+          "body": "依据当前基线执行无状态计算，依据变化时自动阻断旧任务。",
+          "icon": "tabler-outline/target"
+        },
+        {
+          "heading": "p14-模块丙：回读核验与交付",
+          "body": "输出可编辑原生对象并附带回读报告，不替代人工看图。",
+          "icon": "tabler-outline/settings"
+        }
+      ],
+      "footnote": "合成基准 p14（card_icons）：三卡配图标、自定义多边形与有向箭头。",
+      "notes": "讲稿 p14：拆解三个核心模块如何衔接并保留各自责任边界。"
+    },
+    {
+      "id": "p15",
+      "archetype": "cropped_illustrations",
+      "title": "现场工程师接单旅程：从异常告警到备件核对的全程可视",
+      "subtitle": "左侧保留人物/场景裁片，右侧还原可编辑步骤",
+      "header_variant": 15,
+      "illustration_side": "left",
+      "scene_seed": 2015,
+      "icon": "tabler-outline/chart-bar",
+      "points": [
+        "p15-要点一：局部非文字插画按原图边界裁剪，面积严控在画布 40% 以内。",
+        "p15-要点二：场景旁的关键结论、数值与条件全部以可编辑原生文本呈现。",
+        "p15-要点三：示意画面与实拍证据清晰区分，不借插画替代正文依据。"
+      ],
+      "footnote": "合成基准 p15（cropped_illustrations）：检验原图裁片与原生文本并存。",
+      "notes": "讲稿 p15：说明视觉场景如何辅助理解流程，同时保持正文完全可编辑。"
+    },
+    {
+      "id": "p16",
+      "archetype": "cropped_illustrations",
+      "title": "值班调度台界面示意：待派队列、在途人数与升级告警分屏呈现",
+      "subtitle": "右侧保留示意界面裁片，左侧还原可编辑规则",
+      "header_variant": 16,
+      "illustration_side": "right",
+      "scene_seed": 2016,
+      "icon": "tabler-outline/shield-check",
+      "points": [
+        "p16-要点一：局部非文字插画按原图边界裁剪，面积严控在画布 40% 以内。",
+        "p16-要点二：场景旁的关键结论、数值与条件全部以可编辑原生文本呈现。",
+        "p16-要点三：示意画面与实拍证据清晰区分，不借插画替代正文依据。"
+      ],
+      "footnote": "合成基准 p16（cropped_illustrations）：检验原图裁片与原生文本并存。",
+      "notes": "讲稿 p16：说明视觉场景如何辅助理解流程，同时保持正文完全可编辑。"
+    },
+    {
+      "id": "p17",
+      "archetype": "cropped_illustrations",
+      "title": "冷链车厢温区监测场景：多点探头与门磁事件同步进入复核视图",
+      "subtitle": "左上保留设备场景裁片，右侧与底栏还原正文",
+      "header_variant": 17,
+      "illustration_side": "left",
+      "scene_seed": 2017,
+      "icon": "tabler-outline/truck",
+      "points": [
+        "p17-要点一：局部非文字插画按原图边界裁剪，面积严控在画布 40% 以内。",
+        "p17-要点二：场景旁的关键结论、数值与条件全部以可编辑原生文本呈现。",
+        "p17-要点三：示意画面与实拍证据清晰区分，不借插画替代正文依据。"
+      ],
+      "footnote": "合成基准 p17（cropped_illustrations）：检验原图裁片与原生文本并存。",
+      "notes": "讲稿 p17：说明视觉场景如何辅助理解流程，同时保持正文完全可编辑。"
+    },
+    {
+      "id": "p18",
+      "archetype": "cropped_illustrations",
+      "title": "车间双轨并行切换示意：旧报表与新排产引擎在周末窗口无感交接",
+      "subtitle": "左侧保留切换场景裁片，右侧呈现三项保障条件",
+      "header_variant": 18,
+      "illustration_side": "right",
+      "scene_seed": 2018,
+      "icon": "tabler-outline/clock",
+      "points": [
+        "p18-要点一：局部非文字插画按原图边界裁剪，面积严控在画布 40% 以内。",
+        "p18-要点二：场景旁的关键结论、数值与条件全部以可编辑原生文本呈现。",
+        "p18-要点三：示意画面与实拍证据清晰区分，不借插画替代正文依据。"
+      ],
+      "footnote": "合成基准 p18（cropped_illustrations）：检验原图裁片与原生文本并存。",
+      "notes": "讲稿 p18：说明视觉场景如何辅助理解流程，同时保持正文完全可编辑。"
+    },
+    {
+      "id": "p19",
+      "archetype": "cropped_illustrations",
+      "title": "质量专员复核旅程：对照原始温度曲线与交接照片完成签认",
+      "subtitle": "右侧保留复核人物裁片，左侧列出三步核验要点",
+      "header_variant": 19,
+      "illustration_side": "left",
+      "scene_seed": 2019,
+      "icon": "tabler-outline/database",
+      "points": [
+        "p19-要点一：局部非文字插画按原图边界裁剪，面积严控在画布 40% 以内。",
+        "p19-要点二：场景旁的关键结论、数值与条件全部以可编辑原生文本呈现。",
+        "p19-要点三：示意画面与实拍证据清晰区分，不借插画替代正文依据。"
+      ],
+      "footnote": "合成基准 p19（cropped_illustrations）：检验原图裁片与原生文本并存。",
+      "notes": "讲稿 p19：说明视觉场景如何辅助理解流程，同时保持正文完全可编辑。"
+    },
+    {
+      "id": "p20",
+      "archetype": "cropped_illustrations",
+      "title": "跨仓备件协同场景：区域中心仓与站点前置仓形成分层补货视野",
+      "subtitle": "左侧保留仓储拓扑裁片，右侧写明适用条件与缺口",
+      "header_variant": 20,
+      "illustration_side": "right",
+      "scene_seed": 2020,
+      "icon": "tabler-outline/cpu",
+      "points": [
+        "p20-要点一：局部非文字插画按原图边界裁剪，面积严控在画布 40% 以内。",
+        "p20-要点二：场景旁的关键结论、数值与条件全部以可编辑原生文本呈现。",
+        "p20-要点三：示意画面与实拍证据清晰区分，不借插画替代正文依据。"
+      ],
+      "footnote": "合成基准 p20（cropped_illustrations）：检验原图裁片与原生文本并存。",
+      "notes": "讲稿 p20：说明视觉场景如何辅助理解流程，同时保持正文完全可编辑。"
+    },
+    {
+      "id": "p21",
+      "archetype": "cropped_illustrations",
+      "title": "高管汇报阅读体验：一页看清判断结论、核心证据与未决前提",
+      "subtitle": "右侧保留汇报场景裁片，左侧呈现三点结构规范",
+      "header_variant": 21,
+      "illustration_side": "left",
+      "scene_seed": 2021,
+      "icon": "tabler-outline/users",
+      "points": [
+        "p21-要点一：局部非文字插画按原图边界裁剪，面积严控在画布 40% 以内。",
+        "p21-要点二：场景旁的关键结论、数值与条件全部以可编辑原生文本呈现。",
+        "p21-要点三：示意画面与实拍证据清晰区分，不借插画替代正文依据。"
+      ],
+      "footnote": "合成基准 p21（cropped_illustrations）：检验原图裁片与原生文本并存。",
+      "notes": "讲稿 p21：说明视觉场景如何辅助理解流程，同时保持正文完全可编辑。"
+    },
+    {
+      "id": "p22",
+      "archetype": "complex_tables",
+      "title": "分级 SLA 响应对照表：值班调度按故障等级逐行核对时限与升级路径",
+      "subtitle": "p22 查阅职责：按行定位对象、边界条件与对应动作（原生 PPT 表格）",
+      "header_variant": 22,
+      "icon": "tabler-outline/file-text",
+      "use_repeat": false,
+      "use_omitted": false,
+      "columns": [
+        "分级／维度",
+        "适用边界",
+        "拟议响应动作",
+        "验收依据"
+      ],
+      "rows": [
+        [
+          "p22-一级项",
+          "核心链路中断且影响当班交付",
+          "15 分钟内响应并通知值班主管",
+          "恢复日志与双人复核记录"
+        ],
+        [
+          "p22-二级项",
+          "冗余降级但主流程仍可运行",
+          "1 小时内排查并在同班次闭环",
+          "告警消除截图与复测数值"
+        ],
+        [
+          "p22-三级项",
+          "例行优化或参数口径核对",
+          "1 个工作日内纳入计划排期",
+          "变更说明与版本对照记录"
+        ],
+        [
+          "p22-待补项",
+          "跨仓或外包场景历史数据缺失",
+          "登记硬性缺口并标明待补对象",
+          "补测完成后再更新判断结论"
+        ]
+      ],
+      "callout": "p22 核对提示：表中目标值均为试行期拟议口径，不代表历史实测达成率。",
+      "notes": "讲稿 p22：引导读者按行核对表格中的适用边界、动作与验收依据。"
+    },
+    {
+      "id": "p23",
+      "archetype": "complex_tables",
+      "title": "三方案一期同口径对照表：统一范围、工期与预算边界后比较取舍",
+      "subtitle": "p23 查阅职责：按行定位对象、边界条件与对应动作（原生 PPT 表格）",
+      "header_variant": 23,
+      "icon": "tabler-outline/building",
+      "use_repeat": false,
+      "use_omitted": false,
+      "columns": [
+        "分级／维度",
+        "适用边界",
+        "拟议响应动作",
+        "验收依据"
+      ],
+      "rows": [
+        [
+          "p23-一级项",
+          "核心链路中断且影响当班交付",
+          "15 分钟内响应并通知值班主管",
+          "恢复日志与双人复核记录"
+        ],
+        [
+          "p23-二级项",
+          "冗余降级但主流程仍可运行",
+          "1 小时内排查并在同班次闭环",
+          "告警消除截图与复测数值"
+        ],
+        [
+          "p23-三级项",
+          "例行优化或参数口径核对",
+          "1 个工作日内纳入计划排期",
+          "变更说明与版本对照记录"
+        ],
+        [
+          "p23-待补项",
+          "跨仓或外包场景历史数据缺失",
+          "登记硬性缺口并标明待补对象",
+          "补测完成后再更新判断结论"
+        ]
+      ],
+      "callout": "p23 核对提示：表中目标值均为试行期拟议口径，不代表历史实测达成率。",
+      "notes": "讲稿 p23：引导读者按行核对表格中的适用边界、动作与验收依据。"
+    },
+    {
+      "id": "p24",
+      "archetype": "complex_tables",
+      "title": "角色权限与审阅职责矩阵：明确作者、外部模型与真人的记录口径",
+      "subtitle": "p24 查阅职责：按行定位对象、边界条件与对应动作（原生 PPT 表格）",
+      "header_variant": 24,
+      "icon": "tabler-outline/layers-intersect",
+      "use_repeat": false,
+      "use_omitted": false,
+      "columns": [
+        "分级／维度",
+        "适用边界",
+        "拟议响应动作",
+        "验收依据"
+      ],
+      "rows": [
+        [
+          "p24-一级项",
+          "核心链路中断且影响当班交付",
+          "15 分钟内响应并通知值班主管",
+          "恢复日志与双人复核记录"
+        ],
+        [
+          "p24-二级项",
+          "冗余降级但主流程仍可运行",
+          "1 小时内排查并在同班次闭环",
+          "告警消除截图与复测数值"
+        ],
+        [
+          "p24-三级项",
+          "例行优化或参数口径核对",
+          "1 个工作日内纳入计划排期",
+          "变更说明与版本对照记录"
+        ],
+        [
+          "p24-待补项",
+          "跨仓或外包场景历史数据缺失",
+          "登记硬性缺口并标明待补对象",
+          "补测完成后再更新判断结论"
+        ]
+      ],
+      "callout": "p24 核对提示：表中目标值均为试行期拟议口径，不代表历史实测达成率。",
+      "notes": "讲稿 p24：引导读者按行核对表格中的适用边界、动作与验收依据。"
+    },
+    {
+      "id": "p25",
+      "archetype": "complex_tables",
+      "title": "关键指标口径与样本边界核对表：区分已测样本与待补假设",
+      "subtitle": "p25 查阅职责：按行定位对象、边界条件与对应动作（原生 PPT 表格）",
+      "header_variant": 25,
+      "icon": "tabler-outline/bolt",
+      "use_repeat": false,
+      "use_omitted": false,
+      "columns": [
+        "分级／维度",
+        "适用边界",
+        "拟议响应动作",
+        "验收依据"
+      ],
+      "rows": [
+        [
+          "p25-一级项",
+          "核心链路中断且影响当班交付",
+          "15 分钟内响应并通知值班主管",
+          "恢复日志与双人复核记录"
+        ],
+        [
+          "p25-二级项",
+          "冗余降级但主流程仍可运行",
+          "1 小时内排查并在同班次闭环",
+          "告警消除截图与复测数值"
+        ],
+        [
+          "p25-三级项",
+          "例行优化或参数口径核对",
+          "1 个工作日内纳入计划排期",
+          "变更说明与版本对照记录"
+        ],
+        [
+          "p25-待补项",
+          "跨仓或外包场景历史数据缺失",
+          "登记硬性缺口并标明待补对象",
+          "补测完成后再更新判断结论"
+        ]
+      ],
+      "callout": "p25 核对提示：表中目标值均为试行期拟议口径，不代表历史实测达成率。",
+      "notes": "讲稿 p25：引导读者按行核对表格中的适用边界、动作与验收依据。"
+    },
+    {
+      "id": "p26",
+      "archetype": "complex_tables",
+      "title": "季度交付里程碑与验收证据对照表（含核心提醒复述验证 repeat）",
+      "subtitle": "p26 查阅职责：按行定位对象、边界条件与对应动作（原生 PPT 表格）",
+      "header_variant": 26,
+      "icon": "tabler-outline/rocket",
+      "use_repeat": true,
+      "use_omitted": false,
+      "columns": [
+        "分级／维度",
+        "适用边界",
+        "拟议响应动作",
+        "验收依据"
+      ],
+      "rows": [
+        [
+          "p26-一级项",
+          "核心链路中断且影响当班交付",
+          "15 分钟内响应并通知值班主管",
+          "恢复日志与双人复核记录"
+        ],
+        [
+          "p26-二级项",
+          "冗余降级但主流程仍可运行",
+          "1 小时内排查并在同班次闭环",
+          "告警消除截图与复测数值"
+        ],
+        [
+          "p26-三级项",
+          "例行优化或参数口径核对",
+          "1 个工作日内纳入计划排期",
+          "变更说明与版本对照记录"
+        ],
+        [
+          "p26-待补项",
+          "跨仓或外包场景历史数据缺失",
+          "登记硬性缺口并标明待补对象",
+          "补测完成后再更新判断结论"
+        ]
+      ],
+      "callout": "p26 核对提示：表中目标值均为试行期拟议口径，不代表历史实测达成率。",
+      "notes": "讲稿 p26：引导读者按行核对表格中的适用边界、动作与验收依据。"
+    },
+    {
+      "id": "p27",
+      "archetype": "complex_tables",
+      "title": "异常编码处理速查表（含原图省略列名验证 omitted）",
+      "subtitle": "p27 查阅职责：按行定位对象、边界条件与对应动作（原生 PPT 表格）",
+      "header_variant": 27,
+      "icon": "tabler-outline/lock",
+      "use_repeat": false,
+      "use_omitted": true,
+      "columns": [
+        "分级／维度",
+        "适用边界",
+        "拟议响应动作",
+        "验收依据"
+      ],
+      "rows": [
+        [
+          "p27-一级项",
+          "核心链路中断且影响当班交付",
+          "15 分钟内响应并通知值班主管",
+          "恢复日志与双人复核记录"
+        ],
+        [
+          "p27-二级项",
+          "冗余降级但主流程仍可运行",
+          "1 小时内排查并在同班次闭环",
+          "告警消除截图与复测数值"
+        ],
+        [
+          "p27-三级项",
+          "例行优化或参数口径核对",
+          "1 个工作日内纳入计划排期",
+          "变更说明与版本对照记录"
+        ],
+        [
+          "p27-待补项",
+          "跨仓或外包场景历史数据缺失",
+          "登记硬性缺口并标明待补对象",
+          "补测完成后再更新判断结论"
+        ]
+      ],
+      "callout": "p27 核对提示：表中目标值均为试行期拟议口径，不代表历史实测达成率。",
+      "notes": "讲稿 p27：引导读者按行核对表格中的适用边界、动作与验收依据。"
+    }
+  ]
+}

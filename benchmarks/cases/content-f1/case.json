@@ -1,0 +1,25 @@
+{
+  "schema": "deck.benchmark.content.v1",
+  "case_id": "content-f1",
+  "synthetic": true,
+  "title": "星海冷链温控告警与运单复核一期建议（合成夹具 F1）",
+  "task_type": "首次提案",
+  "expected_page_count": 6,
+  "inputs": [
+    "brief.md",
+    "material.md"
+  ],
+  "frozen_input_sha256": {
+    "brief.md": "0ed4e05941fa467becfc8b3a13deb27b2b7dc5ef1958a28011c4682fb9c52938",
+    "material.md": "0171ee3ae5cde8b21e05e8883f24981ec0a152e2fb76d4aba4d0c241fc2c4ac5"
+  },
+  "evaluation_anchors": {
+    "required_hard_gaps": [
+      "外包车队月度温度计校准覆盖率"
+    ],
+    "forbidden_internal_notes": [
+      "华东承运商甲方的年度续约底价谈判区间（8.2%–9.5% 折扣）"
+    ],
+    "blind_review_template": "../../blind-review-template.md"
+  }
+}
