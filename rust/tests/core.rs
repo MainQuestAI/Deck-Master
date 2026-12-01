@@ -730,3 +730,81 @@ fn v8_read_is_unchanged_and_first_write_lazily_adds_nullable_run_start_version()
     assert_eq!(start, None);
     assert_eq!(store.current().unwrap().version, 1);
 }
+
+#[test]
+fn export_md_includes_v7_fields_and_blocks_private_paths_and_credentials() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    let initial = ops::new(path, "对外方案".into()).unwrap();
+    let v2 = ops::put(
+        path,
+        initial.version,
+        serde_json::from_value(json!({
+            "brief": {
+                "title": "对外方案",
+                "decision": "确认一期上线范围",
+                "concerns": ["实施周期可控"],
+                "narrator": {"role": "方案顾问", "tone": "直接客观"}
+            },
+            "framing": {
+                "thesis": "聚焦高价值流程先行",
+                "storyline": ["核心痛点", "一期范围"]
+            },
+            "order": ["p1"],
+            "pages": [{
+                "id": "p1",
+                "kind": "judgment",
+                "purpose": "明确一期边界",
+                "layout": "左因右果",
+                "content": {"title": "一期聚焦核心订单流"},
+                "argument": {
+                    "reasons": ["改动面最小"],
+                    "evidence": [{"text": "历史故障 80% 集中在订单域", "ref": "2026 运维年报 §3"}],
+                    "reasoning": "优先收敛最高频故障源",
+                    "rebuttal": "库存域留待二期"
+                },
+                "refs": ["https://example.com/home/report"]
+            }]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let md = ops::export_md(path).unwrap();
+    assert!(md.contains("确认一期上线范围"));
+    assert!(md.contains("方案顾问 · 直接客观"));
+    assert!(md.contains("实施周期可控"));
+    assert!(md.contains("1. 核心痛点"));
+    assert!(md.contains("判断页"));
+    assert!(md.contains("优先收敛最高频故障源"));
+
+    let secret = "/Users/synthetic-author/private/quote.xlsx";
+    let v3 = ops::put(
+        path,
+        v2.version,
+        serde_json::from_value(json!({"pages": [{"id": "p1", "refs": [secret]}]})).unwrap(),
+    )
+    .unwrap();
+    let err = ops::export_md(path).unwrap_err();
+    assert!(matches!(err, deck::error::Error::Input(_)));
+    let msg = err.to_string();
+    assert!(msg.contains("pages[p1].refs[0]"));
+    assert!(msg.contains("本机路径"));
+    assert!(!msg.contains(secret));
+
+    let token = "sk-synthetic1234567890abcd";
+    ops::put(
+        path,
+        v3.version,
+        serde_json::from_value(
+            json!({"pages": [{"id": "p1", "refs": [], "notes": format!("调试 {token}")}]}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let err = ops::export_md(path).unwrap_err();
+    assert!(matches!(err, deck::error::Error::Input(_)));
+    let msg = err.to_string();
+    assert!(msg.contains("pages[p1].notes"));
+    assert!(msg.contains("凭据样式"));
+    assert!(!msg.contains(token));
+}

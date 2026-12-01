@@ -7,6 +7,35 @@ const INTENTS = [
   { id: 'rebuild_editable', label: '按原图重做可编辑页' },
 ];
 
+export function selectVisualBasis({ workspace, pageId = null }) {
+  const deck = workspace?.deck || {};
+  const style = deck.style || {};
+  const canvas = style.canvas || null;
+  const palette = Array.isArray(style.palette) ? style.palette.filter(Boolean) : [];
+  const fonts = Array.isArray(style.fonts) ? style.fonts.filter(Boolean) : [];
+  const theme = typeof style.theme === 'string' && style.theme.trim() ? style.theme : null;
+  const allAssets = Array.isArray(style.assets) ? style.assets : [];
+  const assets = pageId
+    ? allAssets.filter(asset => !Array.isArray(asset.pages) || asset.pages.length === 0 || asset.pages.includes(pageId))
+    : allAssets;
+  const page = pageId ? (deck.pages || []).find(item => item.id === pageId) || null : null;
+  const status = workspace?.artifact_status || {};
+  const staleImages = Array.isArray(status.stale_images) ? status.stale_images : [];
+  const stalePages = Array.isArray(status.stale_pages) ? status.stale_pages : [];
+  return {
+    canvas,
+    palette,
+    fonts,
+    theme,
+    assets,
+    hasOriginal: Boolean(page?.image?.file),
+    staleImage: Boolean(pageId && staleImages.includes(pageId)),
+    stalePage: Boolean(pageId && stalePages.includes(pageId)),
+    staleImageCount: staleImages.length,
+    stalePageCount: stalePages.length,
+  };
+}
+
 export function buildHostInstruction({ pageId, pageTitle, pageNumStr, intentLabel, note, reviewId }) {
   const scope = pageId
     ? `第 ${pageNumStr || pageId} 页（${pageId}${pageTitle ? ` · ${pageTitle}` : ''}）`
@@ -27,6 +56,8 @@ export function buildHostInstruction({ pageId, pageTitle, pageNumStr, intentLabe
 
 export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNumStr = '' }) {
   const {
+    workspace,
+    getPageNumStr,
     addReview,
     busy,
     handoffDrafts,
@@ -35,6 +66,11 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
     consumeHandoffRequest,
   } = useDeckMaster();
   const scope = pageId ? `page:${pageId}` : 'deck';
+  const basis = selectVisualBasis({ workspace, pageId });
+  const formatAssetScope = asset => {
+    if (!Array.isArray(asset.pages) || asset.pages.length === 0) return '全稿';
+    return `第 ${asset.pages.map(id => getPageNumStr(id)).join('、')} 页`;
+  };
   const state = handoffDrafts[scope] || {
     open: false,
     intent: 'fill_content',
@@ -104,6 +140,59 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
       </button>
     </div>
     {state.open && <>
+      <section className="s4-panel visual-basis-panel" aria-label="当前视觉方向依据">
+        <h3>当前视觉方向依据</h3>
+        <div className="s4-reading">
+          <p>
+            <strong>画布与母版：</strong>
+            {basis.canvas
+              ? `${basis.canvas.width_px}×${basis.canvas.height_px} px（${basis.canvas.slide_width_in}×${basis.canvas.slide_height_in} in）`
+              : '默认画布'}
+            {' · '}
+            {basis.theme ? '已绑定企业 PPTX 母版' : '未绑定企业母版'}
+          </p>
+          <p className="visual-basis-swatches">
+            <strong>色板：</strong>
+            {basis.palette.length > 0
+              ? basis.palette.map((color, index) => (
+                <span key={`${color}-${index}`} className="badge neutral visual-swatch">
+                  <span className="visual-swatch-dot" style={{ backgroundColor: color }} aria-hidden="true" />
+                  {color}
+                </span>
+              ))
+              : <span className="muted">尚未设置色板</span>}
+          </p>
+          <p>
+            <strong>字体：</strong>
+            {basis.fonts.length > 0 ? basis.fonts.join('、') : <span className="muted">尚未设置字体</span>}
+          </p>
+          <div>
+            <strong>{pageId ? '本页随附素材：' : '作品已登记素材：'}</strong>
+            {basis.assets.length > 0 ? (
+              <ul>
+                {basis.assets.map(asset => (
+                  <li key={asset.id}>
+                    {asset.id}（{formatAssetScope(asset)}）{asset.source ? ` · ${asset.source}` : ''}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <span className="muted">{pageId ? '无随附素材（无参考图）' : '尚未登记外部素材'}</span>
+            )}
+            {pageId && basis.hasOriginal && (
+              <p className="muted">本页已有原图，重绘时将随附上一版原图作为改版参考。</p>
+            )}
+          </div>
+          {(basis.staleImage || basis.stalePage || (!pageId && (basis.staleImageCount > 0 || basis.stalePageCount > 0))) && (
+            <p className="row">
+              {pageId && basis.staleImage && <span className="badge warn">本页原图制作依据已变</span>}
+              {pageId && basis.stalePage && <span className="badge warn">本页可编辑页制作依据已变</span>}
+              {!pageId && basis.staleImageCount > 0 && <span className="badge warn">共 {basis.staleImageCount} 页原图依据已变</span>}
+              {!pageId && basis.stalePageCount > 0 && <span className="badge warn">共 {basis.stalePageCount} 页可编辑页依据已变</span>}
+            </p>
+          )}
+        </div>
+      </section>
       <form onSubmit={submitHandoff}>
         <label className="form-group s4-field">
           <span>交接意图</span>

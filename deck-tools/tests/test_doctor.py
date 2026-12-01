@@ -89,3 +89,18 @@ def test_macos_homebrew_fontconfig_fallback_and_brew_hint(monkeypatch, tmp_path)
     fc_check = next(item for item in result["checks"] if item["name"] == "renderer_fontconfig")
     assert fc_check["available"] is True
     assert fc_check["path"] == str(fake_conf)
+
+
+def test_missing_pdftotext_blocks_with_poppler_hint(monkeypatch):
+    def fake_executable(name):
+        if name == "pdftotext":
+            raise NeedsTool("pdftotext unavailable")
+        return f"/usr/bin/{name}"
+
+    monkeypatch.setattr(doctor, "executable", fake_executable)
+    monkeypatch.setattr(doctor, "renderer_environment", lambda: None)
+    result = doctor.diagnose([])
+    assert result["status"] == "needs_tool"
+    entry = next(item for item in result["checks"] if item["name"] == "pdftotext")
+    assert entry["available"] is False
+    assert "poppler" in entry["detail"]

@@ -630,3 +630,60 @@ test('single-page Host handoff isolates page drafts across page switches, preser
   assert.equal(input('给 Host 的补充说明', p1Handoff).value, '');
   assert.ok(p1Handoff.querySelector('[aria-label="可复制的 Host 指令"]').textContent.includes('p1'));
 });
+
+test('Host handoff displays current visual basis matching style, theme, scoped assets, and stale status', async t => {
+  await mount(t);
+  payload.deck.style = {
+    canvas: { width_px: 1280, height_px: 720, slide_width_in: 13.333, slide_height_in: 7.5 },
+    palette: ['#164267', '#D97706'],
+    fonts: ['Noto Sans CJK SC'],
+    theme: 'aaaa1111.pptx',
+    assets: [
+      { id: 'brand-logo', file: 'logo.png', pages: [], source: '品牌规范' },
+      { id: 'p2-diagram', file: 'diag.png', pages: ['p2'], source: '架构原图' },
+    ],
+  };
+  payload.deck.pages = [
+    {
+      id: 'p1', purpose: '结论', layout: '', notes: '', todo: [], refs: [], kind: 'judgment', argument: null,
+      content: { title: '第一页', subtitle: '', body_blocks: [], labels: [], callouts: [], footnotes: [] },
+      image: { file: 'orig-p1.png', basis: 'img-v2:1' }, svg: null, preview: null,
+    },
+    {
+      id: 'p2', purpose: '架构', layout: '', notes: '', todo: [], refs: [], kind: 'explanation', argument: null,
+      content: { title: '第二页', subtitle: '', body_blocks: [], labels: [], callouts: [], footnotes: [] },
+      image: null, svg: null, preview: null,
+    },
+  ];
+  payload.artifact_status = {
+    ...payload.artifact_status,
+    stale_images: ['p1'],
+    stale_pages: ['p2'],
+  };
+  await poll(t);
+
+  // Overview handoff shows full style, corporate theme state (without raw sha), all assets, and stale counts.
+  const deckHandoff = document.querySelector('section[aria-label="整稿交给 Host"]');
+  await click('交给 Host', deckHandoff);
+  const deckBasis = deckHandoff.querySelector('section[aria-label="当前视觉方向依据"]');
+  assert.ok(deckBasis);
+  assert.ok(deckBasis.textContent.includes('1280×720 px'));
+  assert.ok(deckBasis.textContent.includes('已绑定企业 PPTX 母版'));
+  assert.equal(deckBasis.textContent.includes('aaaa1111.pptx'), false);
+  assert.ok(deckBasis.textContent.includes('#164267'));
+  assert.ok(deckBasis.textContent.includes('Noto Sans CJK SC'));
+  assert.ok(deckBasis.textContent.includes('brand-logo'));
+  assert.ok(deckBasis.textContent.includes('p2-diagram'));
+  assert.ok(deckBasis.textContent.includes('共 1 页原图依据已变'));
+
+  // Page p1 handoff only lists assets effective for p1, notes original revision reference, and flags p1 stale_images.
+  await act(async () => { state.openPage('p1'); });
+  const p1Handoff = document.querySelector('section[aria-label="本页交给 Host"]');
+  await click('交给 Host', p1Handoff);
+  const p1Basis = p1Handoff.querySelector('section[aria-label="当前视觉方向依据"]');
+  assert.ok(p1Basis);
+  assert.ok(p1Basis.textContent.includes('brand-logo'));
+  assert.equal(p1Basis.textContent.includes('p2-diagram'), false);
+  assert.ok(p1Basis.textContent.includes('上一版原图'));
+  assert.ok(p1Basis.textContent.includes('本页原图制作依据已变'));
+});

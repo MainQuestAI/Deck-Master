@@ -25,8 +25,8 @@ Historical notes are in the published [1.1.0 release page](releases/1.1.0.md#upg
   and authenticate [Codex CLI](https://developers.openai.com/codex/cli)
   separately if using the linked Skill.
 - Real previews/rendering require `rsvg-convert`, LibreOffice `soffice`,
-  Poppler `pdftoppm`, Fontconfig `fc-match`, and the fonts selected by the
-  design. `deck doctor` checks those four tools. `deck doctor --fonts "<family>"`
+  Poppler (`pdftoppm` and `pdftotext` for PDF materials), Fontconfig `fc-match`,
+  and the fonts selected by the design. `deck doctor` checks those five tools. `deck doctor --fonts "<family>"`
   also checks the named fonts. Without `--fonts`, the font line is only a
   warning and does not by itself make the status `needs_tool`.
   Compiling SVG to PPTX does not require an external PPT application.

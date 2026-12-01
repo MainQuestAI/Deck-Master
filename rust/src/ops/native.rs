@@ -466,7 +466,7 @@ fn header_key(plan: &Value) -> Option<HeaderKey> {
 
 fn shared_layout_message(count: usize) -> String {
     format!(
-        "本 run 已有 {count} 页共用同一题头（标题框与第一条 shape 相同）。请按这张原图逐页测量，不要套同一题头。此提示不阻止交回或采用。"
+        "共有 {count} 页共用同一题头（标题框与第一条 shape 相同）。如原图本就使用统一页眉网格可忽略；否则请按原图逐页测量，不要套同一题头。此提示不阻止交回或采用。"
     )
 }
 

@@ -546,3 +546,51 @@ test('an old open task remains visible with its final state after leaving the re
   assert.deepEqual(context.workspace.runs.at(-1), finished);
   assert.equal(requests.filter(url => url === '/api/runs/1').length, 1);
 });
+
+test('delivery view groups repeated shared_layout warnings into one item and collapses long page lists', async () => {
+  const ws = sampleWorkspace();
+  ws.deck.pages = Array.from({ length: 9 }, (_, index) => ({
+    id: `p${index + 1}`,
+    purpose: `说明 ${index + 1}`,
+    layout: '单栏',
+    notes: '',
+    todo: [],
+    refs: [],
+    kind: 'explanation',
+    argument: null,
+    content: { title: `第 ${index + 1} 页`, subtitle: '', body_blocks: [], labels: [], callouts: [], footnotes: [] },
+    image: null,
+    svg: null,
+    native: { file: `n${index + 1}.native.json`, basis: `svg-v3:${index + 1}` },
+    preview: `n${index + 1}.png`,
+  }));
+  const sharedMessage = '共有 9 页共用同一题头（标题框与第一条 shape 相同）。如原图本就使用统一页眉网格可忽略；否则请按原图逐页测量，不要套同一题头。此提示不阻止交回或采用。';
+  const groupedBuild = {
+    ...sampleBuildDetail,
+    warnings: [
+      { level: 'warning', code: 'stale_image', page_id: 'p1' },
+      ...ws.deck.pages.map(page => ({
+        level: 'warning',
+        code: 'shared_layout',
+        page_id: page.id,
+        message: sharedMessage,
+      })),
+    ],
+  };
+  globalThis.fetch = async (url) => {
+    if (String(url).startsWith('/api/builds/')) return Response.json(structuredClone(groupedBuild));
+    return Response.json(structuredClone(ws));
+  };
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(App))); });
+  await act(async () => { document.querySelector('#nav-delivery').click(); });
+
+  const warningPanel = document.querySelector('[aria-label="交付警告"]');
+  assert.ok(warningPanel);
+  const items = warningPanel.querySelectorAll('ul > li');
+  // 1 stale_image + 1 grouped shared_layout (instead of 9 duplicate lines)
+  assert.equal(items.length, 2);
+  const more = warningPanel.querySelector('details.warning-pages-more');
+  assert.ok(more);
+  assert.ok(more.querySelector('summary').textContent.includes('展开其余 3 页'));
+});

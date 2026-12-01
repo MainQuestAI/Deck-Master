@@ -25,70 +25,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    #[command(about = "添加、读取和处理页上或整稿意见")]
-    Review {
-        #[command(subcommand)]
-        command: ReviewCommand,
-    },
-    #[command(about = "在本机浏览、修改和下载作品")]
-    Serve {
-        #[arg(value_name = "PROJECT", help = "作品目录（省略时使用 --project）")]
-        directory: Option<PathBuf>,
-        #[arg(
-            long,
-            default_value_t = 0,
-            help = "监听端口（默认 0，自动分配空闲端口）"
-        )]
-        port: u16,
-        #[arg(long, help = "启动后用本机默认浏览器打开")]
-        open: bool,
-    },
-    #[command(about = "选择图片素材")]
-    Asset {
-        #[command(subcommand)]
-        command: AssetCommand,
-    },
-    #[command(about = "管理作品视觉风格与母版主题")]
-    Style {
-        #[command(subcommand)]
-        command: StyleCommand,
-    },
-    #[command(about = "准备、停止和交回 Host 任务")]
-    Run {
-        #[command(subcommand)]
-        command: RunCommand,
-    },
-    #[command(about = "检索内置 Tabler 图标")]
-    Icon {
-        #[command(subcommand)]
-        command: IconCommand,
-    },
-    #[command(
-        about = "将已采用的页面构建为可编辑 PPTX。stale_pages 是页面依据已变；stale_images 是原图依据已变。warnings 里的 stale_image 与 shared_layout 都不阻断"
-    )]
-    Build,
-    #[command(about = "检查解释器、rsvg-convert、soffice、pdftoppm、fc-match；未指定字体时只警告")]
-    Doctor {
-        #[arg(
-            long,
-            value_delimiter = ',',
-            help = "要检查的字体名；省略时只警告未检查字体"
-        )]
-        fonts: Vec<String>,
-    },
-    #[command(about = "新建不完整作品")]
+    #[command(about = "新建作品")]
     New {
         #[arg(value_name = "PROJECT", help = "新建作品目录（省略时使用 --project）")]
         project: Option<PathBuf>,
         #[arg(long, default_value = "", help = "作品标题")]
         title: String,
-    },
-    #[command(about = "从旧项目导出档案创建新作品")]
-    Import {
-        #[arg(value_name = "OUT")]
-        source: PathBuf,
-        #[arg(value_name = "NEW")]
-        destination: PathBuf,
     },
     #[command(about = "添加或读取材料")]
     Material {
@@ -110,10 +52,66 @@ enum Commands {
     },
     #[command(about = "把历史版本恢复为新版本")]
     Restore { version: i64 },
-    #[command(about = "导出可读稿")]
+    #[command(about = "管理作品视觉风格与母版主题")]
+    Style {
+        #[command(subcommand)]
+        command: StyleCommand,
+    },
+    #[command(about = "选择图片素材")]
+    Asset {
+        #[command(subcommand)]
+        command: AssetCommand,
+    },
+    #[command(about = "检索内置 Tabler 图标")]
+    Icon {
+        #[command(subcommand)]
+        command: IconCommand,
+    },
+    #[command(about = "准备、停止和交回 Host 任务")]
+    Run {
+        #[command(subcommand)]
+        command: RunCommand,
+    },
+    #[command(about = "将已采用的页面构建为可编辑 PPTX（过期与共用题头仅提示，不阻断）")]
+    Build,
+    #[command(about = "导出可读稿（Markdown）或已构建的 PPTX")]
     Export {
         #[command(subcommand)]
         command: ExportCommand,
+    },
+    #[command(about = "添加、读取和处理页上或整稿意见")]
+    Review {
+        #[command(subcommand)]
+        command: ReviewCommand,
+    },
+    #[command(about = "在本机浏览、修改和下载作品")]
+    Serve {
+        #[arg(value_name = "PROJECT", help = "作品目录（省略时使用 --project）")]
+        directory: Option<PathBuf>,
+        #[arg(
+            long,
+            default_value_t = 0,
+            help = "监听端口（默认 0，自动分配空闲端口）"
+        )]
+        port: u16,
+        #[arg(long, help = "启动后用本机默认浏览器打开")]
+        open: bool,
+    },
+    #[command(about = "检查本机工具与字体环境（未指定字体时仅警告）")]
+    Doctor {
+        #[arg(
+            long,
+            value_delimiter = ',',
+            help = "要检查的字体名；省略时只警告未检查字体"
+        )]
+        fonts: Vec<String>,
+    },
+    #[command(about = "从旧项目导出档案创建新作品")]
+    Import {
+        #[arg(value_name = "OUT")]
+        source: PathBuf,
+        #[arg(value_name = "NEW")]
+        destination: PathBuf,
     },
 }
 
@@ -288,10 +286,10 @@ enum RunCommand {
 #[derive(Subcommand)]
 enum ExportCommand {
     #[command(
-        about = "优先下载当前输入匹配的 PPTX；无匹配时下载最近可用历史成品。stale_pages 是页面依据已变；stale_images 是原图依据已变。warnings 里的 stale_image 与 shared_layout 都不阻断"
+        about = "导出当前输入匹配的 PPTX；无匹配时回退最近可用历史成品（过期与共用题头仅提示，不阻断）"
     )]
     Pptx,
-    #[command(about = "输出 Markdown，包括未完成内容")]
+    #[command(about = "导出对外可读 Markdown（执行本机路径与凭据检查）")]
     Md,
 }
 

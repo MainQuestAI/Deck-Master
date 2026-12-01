@@ -81,3 +81,10 @@ def test_damaged_pptx_reports_a_tool_failure_without_a_download_file(tmp_path):
     assert result.returncode == 4, result.stderr
     assert "PPTX" in result.stderr and "Traceback" not in result.stderr
     assert not output.exists()
+
+
+def test_text_safe_rejects_unc_share_path():
+    from deck_tools.sanitize import OperationError, text_safe
+
+    with pytest.raises(OperationError, match="本机路径"):
+        text_safe(r"见 \\fileserver\share\budget.xlsx", "slide1")

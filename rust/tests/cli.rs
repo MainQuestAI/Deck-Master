@@ -892,7 +892,9 @@ fn serve_binds_explicit_port_and_serves_webui_and_api() {
 
 #[test]
 fn relative_tools_python_is_resolved_before_the_job_changes_directory() {
-    let python = std::path::PathBuf::from(std::env::var_os("DECK_TOOLS_PYTHON").unwrap());
+    let python = std::path::PathBuf::from(std::env::var_os("DECK_TOOLS_PYTHON").expect(
+        "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)",
+    ));
     let directory = python.parent().unwrap().parent().unwrap();
     let relative = python.strip_prefix(directory).unwrap();
     let unavailable_tools = tempfile::tempdir().unwrap();
