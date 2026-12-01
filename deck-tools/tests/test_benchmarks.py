@@ -72,6 +72,17 @@ def test_content_fixtures_match_frozen_sha_and_have_no_local_paths() -> None:
     ]
 
 
+@pytest.mark.parametrize("path", [r"C:\synthetic\project\brief.md", r"D:\\synthetic\\project\\brief.md"])
+def test_fixture_scan_rejects_plain_and_json_escaped_windows_paths(tmp_path: Path, monkeypatch, path) -> None:
+    runner = _load_runner()
+    monkeypatch.setattr(runner, "BENCHMARKS_ROOT", tmp_path)
+    fixture = tmp_path / "brief.md"
+    fixture.write_text(f"Synthetic source: {path}\n", encoding="utf-8")
+    assert runner._scan_forbidden_local_paths([fixture]) == [f"brief.md: {path}"]
+    fixture.write_text("Synthetic source: cases/content-f1/brief.md\n", encoding="utf-8")
+    assert runner._scan_forbidden_local_paths([fixture]) == []
+
+
 def test_native_27p_benchmark_skip_render_passes_xml_and_readback_audit(tmp_path: Path) -> None:
     runner = _load_runner()
     host_font = _host_regular_and_bold_font()

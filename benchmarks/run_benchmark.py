@@ -37,7 +37,7 @@ _ASVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
 _LOCAL_PATH_PATTERNS = (
     re.compile(r"/Users/[^\s\"']+"),
     re.compile(r"/home/[^\s\"']+"),
-    re.compile(r"[A-Za-z]:\\\\[^\s\"']+"),
+    re.compile(r"[A-Za-z]:\\[^\s\"']+"),
     re.compile(r"~/deck-master-local-benchmarks"),
 )
 
