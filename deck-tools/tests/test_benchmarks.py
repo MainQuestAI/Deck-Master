@@ -81,6 +81,8 @@ def test_fixture_scan_rejects_plain_and_json_escaped_windows_paths(tmp_path: Pat
     assert runner._scan_forbidden_local_paths([fixture]) == [f"brief.md: {path}"]
     fixture.write_text("Synthetic source: cases/content-f1/brief.md\n", encoding="utf-8")
     assert runner._scan_forbidden_local_paths([fixture]) == []
+    fixture.write_text("Synthetic source: https://example.test/brief.md\n", encoding="utf-8")
+    assert runner._scan_forbidden_local_paths([fixture]) == []
 
 
 @pytest.mark.parametrize("inputs", [None, []])
