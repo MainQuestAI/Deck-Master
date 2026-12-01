@@ -16,7 +16,7 @@ Deck Master 是面向商业方案创作与表达的 AI 原生工作台，帮助�
 
 这些原则指导产品发展。当前工作台通过 `deck` 命令和本机 Web UI 连接内容策划、可编辑 native/SVG PPTX 制作、审查与修改。现阶段的实现范围见[能力边界](#能力边界)，2.0 演进计划见[路线图](ROADMAP.md)。
 
-**最新已发布版本：** `1.1.4`（`2.0` 正在 `main` 推进）。源码版本、构建产物、当前安装和公开 GitHub Release 分别记录。使用前请阅读[安装与首次运行指南](docs/getting-started.md)。本版改动与已知限制见[1.1.4 发版说明](docs/releases/1.1.4.md)与[路线图](ROADMAP.md)。**许可证：** Apache-2.0。
+**源码版本：** `2.0.0`；已发布版本与可用安装包见 [GitHub Releases](https://github.com/MainQuestAI/Deck-Master/releases)。源码版本、构建产物、当前安装和公开 GitHub Release 分别记录。使用前请阅读[安装与首次运行指南](docs/getting-started.md)。本版改动、分层验证记录与已知限制见[2.0.0 发版说明](docs/releases/2.0.0.md)与[路线图](ROADMAP.md)。**许可证：** Apache-2.0。
 
 现行作者路径是 `rust/` 核心、`deck-tools/` 生产工具、`frontend/` 中由 `deck serve` 提供的 WebUI，以及 `deck-skill/` 中的 Codex Skill。从普通材料目录即可开始，无须 PPT Master 后端或页面库。旧 Python 工作台与官方导出器已移出仓库。
 
@@ -28,7 +28,7 @@ Deck Master 服务于需要讲清商业方案的人：解决方案架构师、�
 
 生产工具使用 Python 3.11 或 3.12（CI 与 `scripts/install.sh` 使用 3.12）。`deck-tools` 的包元数据允许 3.13，排除 3.14。Rust 1.88（最低版本由 Cargo 检查）和 Node 只在 `--from-source` 与本地开发时需要。
 
-默认从源码安装，与 `--from-source` 相同。公开的 GitHub Release `v1.1.4` 还没有预编译附件，所以 `./scripts/install.sh` 不会去下载。已有压缩包时用 `--archive`；远程 URL 必须同时给出 `--sha256`，本地文件可以省略。
+`./scripts/install.sh` 默认从当前 checkout 编译安装，与 `--from-source` 相同，不下载 Release。目标版本和平台已有预编译包时，可用 `--archive` 或 `--version` 安装；远程下载必须同时给出 `--sha256`，本地压缩包可以省略。
 
 ```bash
 ./scripts/install.sh
@@ -128,7 +128,7 @@ deck doctor --fonts 'Source Han Sans SC'
 从[文档导航](docs/README.md)与[路线图](ROADMAP.md)查看使用说明与演进主线。
 
 - [安装、首次运行、Host 要求与已知限制](docs/getting-started.md)
-- [1.1.4 发版说明](docs/releases/1.1.4.md)
+- [2.0.0 发版说明](docs/releases/2.0.0.md)（上一版：[1.1.4](docs/releases/1.1.4.md)）
 - [v2 架构与实现合同](docs/specs/rust-rebuild/README.md)
 - [路线图](ROADMAP.md)
 - [核心理念：从业务判断到商业表达](docs/product-philosophy.md)

@@ -1,6 +1,6 @@
-# Install and use Deck Master 1.1.4
+# Install and use Deck Master 2.0.0
 
-Deck Master 1.1.4 provides the Rust CLI `deck`, a loopback Web UI (`deck serve`),
+Deck Master 2.0.0 provides the Rust CLI `deck`, a loopback Web UI (`deck serve`),
 file tools (`deck-tools`), and the Codex Skill tree in `deck-skill/`. The
 default install links the complete `deck-master`, `deck-content`, `deck-design`,
 and `deck-review` directories into `~/.codex/skills`. `--skills-root` changes
@@ -40,17 +40,19 @@ and permissions.
 ## Install from source
 
 `./scripts/install.sh` builds from this checkout. That is the same as
-`--from-source`, and it is the default because the published GitHub Release
-`v1.1.4` has no prebuilt assets. Rust and Node are required for this path.
+`--from-source`, and is the default regardless of published bundles. Rust
+and Node are required for this path.
 
 ```bash
 ./scripts/install.sh                # from source (default)
 ./scripts/install.sh --from-source  # same as the default
 ```
 
-A prebuilt bundle (`darwin-arm64` / `linux-x86_64`) can be installed only when
-you already have the archive. A remote URL must include `--sha256`; a local
-file may omit it. The bundle must contain `requirements.lock`.
+For prebuilt bundles (`darwin-arm64` / `linux-x86_64`), check the assets of
+your target version in [GitHub Releases](https://github.com/MainQuestAI/Deck-Master/releases).
+Use `--archive` for an existing file or URL, or `--version <tag>` when that
+release has a bundle for your platform. Remote downloads require `--sha256`;
+a local file may omit it. The bundle must contain `requirements.lock`.
 
 ```bash
 ./scripts/install.sh --archive ./deck-master.tar.gz
@@ -127,7 +129,7 @@ One process serves one project.
 The old `/studio/` and `/v2/` addresses no longer work; use the address printed by `deck serve`.
 
 Command examples: [deck-skill/references/commands.md](../deck-skill/references/commands.md).
-Release scope: [1.1.4 notes](releases/1.1.4.md).
+Release scope: [2.0.0 notes](releases/2.0.0.md).
 
 ## Import an existing archive
 
