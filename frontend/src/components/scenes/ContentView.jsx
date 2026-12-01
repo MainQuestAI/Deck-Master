@@ -9,15 +9,20 @@ function PageRow({ page, index }) {
   const position = Math.min(target ?? index, pages.length - 1);
   const title = page.content.title || '未命名页面';
   const status = workspace?.artifact_status || { stale_images: [], stale_pages: [] };
+  const buildMode = status.build_mode;
+  const isLegacySvg = buildMode === 'svg' || buildMode == null;
+  const editableName = buildMode === 'native' ? '原生还原' : isLegacySvg ? 'SVG' : '可编辑页';
   const pageMode = pageRenderMode(page, status);
   const openReviews = (workspace?.reviews || []).filter(review => review.page_id === page.id).length;
   const editableLabel = !(page.svg || page.native)
-    ? '可编辑页：未制作'
+    ? `${editableName}：未制作`
     : (status.stale_pages || []).includes(page.id)
-      ? '可编辑页：依据已变'
+      ? `${editableName}：依据已变`
       : pageMode === 'native'
         ? '原生已采用'
-        : 'SVG 已采用';
+        : isLegacySvg || buildMode === 'mixed'
+          ? 'SVG 已采用'
+          : '已采用';
   const move = async toIndex => {
     if (await movePage(page.id, toIndex)) setTarget(null);
   };

@@ -159,7 +159,7 @@ test('formatTimestamp formats valid ISO strings locally and preserves invalid va
   assert.equal(formatTimestamp(''), '');
 });
 
-test('overview prioritizes page matrix above brief/framing, shows kind badges, and uses 2.0 editable labels', async () => {
+test('overview prioritizes page matrix above brief/framing, uses continue CTA as primary, shows kind badges, and uses 2.0 editable labels', async () => {
   await mount();
   const matrix = document.querySelector('.matrix-container');
   const briefPanel = document.querySelector('section[aria-label="任务信息"]');
@@ -168,6 +168,13 @@ test('overview prioritizes page matrix above brief/framing, shows kind badges, a
   assert.ok(matrix.textContent.includes('判断页'));
   assert.ok(matrix.textContent.includes('可编辑页'));
   assert.equal(matrix.textContent.includes('SVG'), false);
+  const addBtn = [...document.querySelectorAll('.view-head button')].find(btn => btn.textContent === '新增页面');
+  const continueBtn = [...document.querySelectorAll('.view-head button')].find(btn => btn.textContent === '继续制作');
+  assert.equal(addBtn.classList.contains('primary'), false);
+  assert.equal(continueBtn.classList.contains('primary'), true);
+  await act(async () => { continueBtn.click(); });
+  assert.equal(state.scene, 'page');
+  assert.equal(state.currentPage, 'p1');
 });
 
 test('page reader supports prev/next navigation, read-only argument summary, and semantic tablist', async () => {
@@ -253,4 +260,69 @@ test('dark-mode reading styles use adaptive text-secondary rather than fixed lig
   const css = readFileSync(new URL('./styles/app.css', import.meta.url), 'utf8');
   assert.doesNotMatch(css, /\.manuscript-card\s+\.lead-text\s*\{[^}]*--dm-color-ink-secondary/);
   assert.doesNotMatch(css, /\.continuous-item\s+p\s*\{[^}]*--dm-color-ink-secondary/);
+});
+
+test('content cards and gallery subtitle follow build_mode terminology across svg, native, and empty decks', async () => {
+  // Legacy pure SVG deck preserves SVG terminology for missing, stale, adopted, and gallery subtitle.
+  const svgWs = sampleWorkspace({
+    artifact_status: {
+      build_mode: 'svg',
+      page_modes: { p1: 'svg' },
+      missing_pages: ['p2'],
+      stale_pages: [],
+      stale_images: [],
+      incomplete_basis_pages: [],
+    },
+  });
+  svgWs.deck.pages[0].svg = { file: 'p1.svg', basis: 'svg-v3:1' };
+  await mount(svgWs);
+  await act(async () => { state.setScene('content'); });
+  const svgP1 = document.querySelector('article[aria-label^="第 1 页"]');
+  const svgP2 = document.querySelector('article[aria-label^="第 2 页"]');
+  assert.ok(svgP1.textContent.includes('SVG 已采用'));
+  assert.ok(svgP2.textContent.includes('SVG：未制作'));
+  assert.equal(svgP2.textContent.includes('可编辑页'), false);
+  await act(async () => { state.setScene('gallery'); });
+  assert.ok(document.querySelector('.view-head p').textContent.includes('SVG 预览'));
+
+  // Empty build_mode never labels an adopted non-native page as SVG.
+  await act(async () => { root.unmount(); root = null; });
+  const emptyWs = sampleWorkspace({
+    artifact_status: {
+      build_mode: 'empty',
+      page_modes: {},
+      missing_pages: ['p2'],
+      stale_pages: [],
+      stale_images: [],
+      incomplete_basis_pages: [],
+    },
+  });
+  emptyWs.deck.pages[0].svg = { file: 'p1.svg', basis: 'svg-v3:1' };
+  await mount(emptyWs);
+  await act(async () => { state.setScene('content'); });
+  const emptyP1 = document.querySelector('article[aria-label^="第 1 页"]');
+  const emptyP2 = document.querySelector('article[aria-label^="第 2 页"]');
+  assert.ok(emptyP1.textContent.includes('已采用'));
+  assert.equal(emptyP1.textContent.includes('SVG'), false);
+  assert.ok(emptyP2.textContent.includes('可编辑页：未制作'));
+
+  // Native deck uses native labels across content cards and gallery subtitle.
+  await act(async () => { root.unmount(); root = null; });
+  const nativeWs = sampleWorkspace({
+    artifact_status: {
+      build_mode: 'native',
+      page_modes: { p1: 'native' },
+      missing_pages: ['p2'],
+      stale_pages: [],
+      stale_images: [],
+      incomplete_basis_pages: [],
+    },
+  });
+  nativeWs.deck.pages[0].native = { file: 'p1.native.json', basis: 'svg-v3:1' };
+  await mount(nativeWs);
+  await act(async () => { state.setScene('content'); });
+  assert.ok(document.querySelector('article[aria-label^="第 1 页"]').textContent.includes('原生已采用'));
+  assert.ok(document.querySelector('article[aria-label^="第 2 页"]').textContent.includes('原生还原：未制作'));
+  await act(async () => { state.setScene('gallery'); });
+  assert.ok(document.querySelector('.view-head p').textContent.includes('原生渲染预览'));
 });

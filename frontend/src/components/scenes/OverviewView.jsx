@@ -218,10 +218,11 @@ function ContextSection({ kind, title, Reading, Fields }) {
 }
 
 export default function OverviewView() {
-  const { pages, workspace, query, setQuery, openPage, openPageReviews, createPage, busy, openDrawer, setScene, getPageNumStr } = useDeckMaster();
+  const { pages, currentPage, workspace, query, setQuery, openPage, openPageReviews, createPage, busy, openDrawer, setScene, getPageNumStr } = useDeckMaster();
   const status = workspace.artifact_status;
   const filtered = pages.filter(page => page.content.title.includes(query));
   const openReviewCount = page => (workspace.reviews || []).filter(review => review.page_id === page.id).length;
+  const nextPageId = (currentPage && pages.some(page => page.id === currentPage)) ? currentPage : pages[0]?.id;
   const editableColumnLabel = status.build_mode === 'native'
     ? '原生还原'
     : status.build_mode === 'mixed'
@@ -235,7 +236,7 @@ export default function OverviewView() {
       ? '可编辑页'
       : 'SVG';
   return <div>
-    <div className="view-head"><div><h1>制作总览</h1><p>查看页面进度、待处理意见，编辑任务与框架并继续制作。</p></div><div className="head-actions"><button className="button" onClick={() => openDrawer('history')}><Icon name="layers" />版本历史与恢复</button><button className={pages.length ? 'primary' : 'button'} onClick={createPage} disabled={busy.create}>新增页面</button></div></div>
+    <div className="view-head"><div><h1>制作总览</h1><p>查看页面进度、待处理意见，编辑任务与框架并继续制作。</p></div><div className="head-actions"><button className="button" onClick={() => openDrawer('history')}><Icon name="layers" />版本历史与恢复</button><button className="button" onClick={createPage} disabled={busy.create}>新增页面</button>{nextPageId && <button className="primary" onClick={() => openPage(nextPageId)}>继续制作</button>}</div></div>
     <div className="metric-summary overview-metrics">
       {[
         [pages.length, '逐页稿'],

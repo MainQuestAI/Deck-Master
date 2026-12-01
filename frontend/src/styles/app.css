@@ -1899,6 +1899,12 @@ select.select-filter {
   font-size: 13px;
   margin-top: 8px;
 }
+@media (max-width: 1120px) {
+  .matrix-table {
+    min-width: 0;
+    table-layout: auto;
+  }
+}
 @media (max-width: 960px) {
   .overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .overview-context-grid { grid-template-columns: minmax(0, 1fr); }
