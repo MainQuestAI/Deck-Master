@@ -37,7 +37,7 @@ _ASVG_NS = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
 _LOCAL_PATH_PATTERNS = (
     re.compile(r"/Users/[^\s\"']+"),
     re.compile(r"/home/[^\s\"']+"),
-    re.compile(r"[A-Za-z]:\\[^\s\"']+"),
+    re.compile(r"[A-Za-z]:[\\/][^\s\"']+"),
     re.compile(r"~/deck-master-local-benchmarks"),
 )
 
@@ -102,7 +102,7 @@ def run_content_suite() -> dict[str, object]:
 
         expected_hashes = manifest.get("frozen_input_sha256", {})
         file_checks = {}
-        case_ok = True
+        case_ok = set(manifest.get("inputs", [])) == {"brief.md", "material.md"}
         for filename in manifest.get("inputs", []):
             file_path = (case_dir / filename).resolve()
             if not file_path.is_relative_to(case_dir) or not file_path.is_file():

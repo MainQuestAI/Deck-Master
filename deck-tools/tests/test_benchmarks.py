@@ -72,7 +72,7 @@ def test_content_fixtures_match_frozen_sha_and_have_no_local_paths() -> None:
     ]
 
 
-@pytest.mark.parametrize("path", [r"C:\synthetic\project\brief.md", r"D:\\synthetic\\project\\brief.md"])
+@pytest.mark.parametrize("path", [r"C:\synthetic\project\brief.md", r"D:\\synthetic\\project\\brief.md", "C:/synthetic/project/brief.md"])
 def test_fixture_scan_rejects_plain_and_json_escaped_windows_paths(tmp_path: Path, monkeypatch, path) -> None:
     runner = _load_runner()
     monkeypatch.setattr(runner, "BENCHMARKS_ROOT", tmp_path)
@@ -81,6 +81,27 @@ def test_fixture_scan_rejects_plain_and_json_escaped_windows_paths(tmp_path: Pat
     assert runner._scan_forbidden_local_paths([fixture]) == [f"brief.md: {path}"]
     fixture.write_text("Synthetic source: cases/content-f1/brief.md\n", encoding="utf-8")
     assert runner._scan_forbidden_local_paths([fixture]) == []
+
+
+@pytest.mark.parametrize("inputs", [None, []])
+def test_content_suite_rejects_missing_required_inputs(tmp_path: Path, monkeypatch, inputs) -> None:
+    runner = _load_runner()
+    cases = tmp_path / "cases"
+    shutil.copytree(runner.CASES_ROOT, cases)
+    monkeypatch.setattr(runner, "BENCHMARKS_ROOT", tmp_path)
+    monkeypatch.setattr(runner, "CASES_ROOT", cases)
+    manifest_path = cases / "content-f1" / "case.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest.pop("inputs")
+    if inputs is not None:
+        manifest["inputs"] = inputs
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    for filename in ("brief.md", "material.md"):
+        (manifest_path.parent / filename).unlink()
+    report = runner.run_content_suite()
+    assert report["cases"][0]["sha_verified"] is False
+    assert report["all_sha_verified"] is False
+    assert report["passed"] is False
 
 
 def test_native_27p_benchmark_skip_render_passes_xml_and_readback_audit(tmp_path: Path) -> None:
