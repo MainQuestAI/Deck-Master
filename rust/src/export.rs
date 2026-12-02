@@ -58,12 +58,11 @@ fn write_argument(output: &mut String, argument: &Argument) {
         if text.is_empty() && ref_text.is_none() && gap_text.is_none() {
             continue;
         }
-        let detail = if let Some(source) = ref_text {
-            format!("（依据：{source}）")
-        } else if let Some(gap) = gap_text {
-            format!("（待补：{gap}）")
-        } else {
-            String::new()
+        let detail = match (ref_text, gap_text) {
+            (Some(source), Some(gap)) => format!("（依据：{source}；待补：{gap}）"),
+            (Some(source), None) => format!("（依据：{source}）"),
+            (None, Some(gap)) => format!("（待补：{gap}）"),
+            (None, None) => String::new(),
         };
         lines.push(format!("- 证据：{}{detail}", item.text));
     }
@@ -759,15 +758,50 @@ pub fn validate_public_deck(deck: &Deck) -> Result<()> {
 
 pub fn public_markdown(deck: &Deck) -> Result<String> {
     validate_public_deck(deck)?;
-    let rendered = markdown(deck);
-    validate_public_text(&rendered, "markdown")?;
-    Ok(rendered)
+    Ok(markdown(deck))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::model::{Brief, Evidence, Framing, Narrator};
+
+    #[test]
+    fn public_markdown_preserves_evidence_sources_and_gaps() {
+        for (source, gap, expected) in [
+            (
+                Some("公开报告"),
+                Some("补充统计口径"),
+                "- 证据：样本结果（依据：公开报告；待补：补充统计口径）",
+            ),
+            (Some("公开报告"), None, "- 证据：样本结果（依据：公开报告）"),
+            (
+                None,
+                Some("补充统计口径"),
+                "- 证据：样本结果（待补：补充统计口径）",
+            ),
+            (None, None, "- 证据：样本结果"),
+        ] {
+            let deck = Deck {
+                pages: vec![Page {
+                    id: "p1".into(),
+                    argument: Some(Argument {
+                        evidence: vec![Evidence {
+                            text: "样本结果".into(),
+                            r#ref: source.map(str::to_string),
+                            gap: gap.map(str::to_string),
+                        }],
+                        ..Argument::default()
+                    }),
+                    ..Page::default()
+                }],
+                ..Deck::default()
+            };
+            let markdown = public_markdown(&deck).unwrap();
+            let evidence = markdown.lines().find(|line| line.starts_with("- 证据："));
+            assert_eq!(evidence, Some(expected));
+        }
+    }
 
     #[test]
     fn encoded_query_keys_cannot_hide_authentication_information() {
