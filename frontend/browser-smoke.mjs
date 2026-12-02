@@ -214,7 +214,7 @@ try {
   }, previewFile);
   await page.locator('#nav-content').click();
   await page.getByRole('button', { name: '阅读', exact: true }).first().click();
-  await page.getByRole('button', { name: '原生渲染预览', exact: true }).click();
+  await page.getByRole('tab', { name: '原生渲染预览', exact: true }).click();
   assert.ok((await page.getByAltText('Browser workflow原生渲染预览', { exact: true }).getAttribute('src')).endsWith(previewFile.split('.')[0]));
   observations.push('Native comparison and adoption select the same preview while the older SVG remains available');
   const nativeBuild = command('build');

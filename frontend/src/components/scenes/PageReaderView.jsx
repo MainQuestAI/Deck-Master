@@ -45,6 +45,8 @@ export default function PageReaderView() {
   const { workspace, pages, currentPage, getPage, getPageNumStr, openPage, editPage, createPage, busy, drafts, uploadPageImage } = useDeckMaster();
   const [layer, setLayer] = useState('text');
   const imageInputRef = useRef(null);
+  const currentPageRef = useRef(currentPage);
+  currentPageRef.current = currentPage;
   const page = getPage(currentPage);
   const pageIndex = pages.findIndex(item => item.id === currentPage);
   const prevPage = pageIndex > 0 ? pages[pageIndex - 1] : null;
@@ -63,8 +65,11 @@ export default function PageReaderView() {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    const result = await uploadPageImage(page.id, file);
-    if (result) setLayer('original');
+    const targetPageId = page.id;
+    const result = await uploadPageImage(targetPageId, file);
+    if (result && currentPageRef.current === targetPageId) {
+      setLayer('original');
+    }
   };
   return <div>
     <div className="view-head">
