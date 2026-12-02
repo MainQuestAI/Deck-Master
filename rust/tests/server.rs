@@ -739,6 +739,69 @@ fn http_edits_conflicts_polling_history_restore_and_incomplete_markdown() {
 }
 
 #[test]
+fn http_export_markdown_rejects_sensitive_content_with_400_without_echoing() {
+    let temp = tempfile::tempdir().unwrap();
+    ops::new(temp.path(), "合成方案".into()).unwrap();
+    let service = Service::start(temp.path());
+    let mut base = 1;
+    for text in [
+        "/Users/demo/private/quote.md",
+        "https://example.com/doc?%74oken=synthetic-placeholder",
+        "[资料](custom:demo)",
+    ] {
+        base = edit(
+            temp.path(),
+            base,
+            json!({"order":["p1"],"pages":[{"id":"p1","content":{
+                "title":"公开摘要",
+                "body_blocks":[{"type":"paragraph","text":text}]
+            }}]}),
+        );
+        for headers in [vec![], vec![("Accept", "application/json")]] {
+            let response = service.request("GET", "/api/export/md", &headers, "");
+            assert_eq!(response.status, 400);
+            let body = std::str::from_utf8(&response.body).unwrap();
+            let error = response.json();
+            assert_eq!(error["code"], "input");
+            assert_eq!(error["exit_code"], 2);
+            assert_eq!(error["step"], "http");
+            for field in ["error", "message"] {
+                assert!(
+                    error[field]
+                        .as_str()
+                        .is_some_and(|value| !value.trim().is_empty()),
+                    "{body}"
+                );
+            }
+            for hidden in [
+                "/Users/demo/private/quote.md",
+                "synthetic-placeholder",
+                "%74oken",
+                "custom:demo",
+            ] {
+                assert!(!body.contains(hidden), "{body}");
+            }
+        }
+    }
+    let public_text = "本方案依据公开报告提出试点建议。";
+    edit(
+        temp.path(),
+        base,
+        json!({"pages":[{"id":"p1","content":{
+            "title":"公开摘要",
+            "body_blocks":[{"type":"paragraph","text":public_text}]
+        }}]}),
+    );
+    let response = service.request("GET", "/api/export/md", &[], "");
+    assert_eq!(response.status, 200);
+    assert!(
+        std::str::from_utf8(&response.body)
+            .unwrap()
+            .contains(public_text)
+    );
+}
+
+#[test]
 fn rejects_rebinding_origins_duplicate_headers_and_path_traversal() {
     let temp = tempfile::tempdir().unwrap();
     ops::new(temp.path(), String::new()).unwrap();
