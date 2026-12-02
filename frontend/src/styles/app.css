@@ -1823,6 +1823,14 @@ select.select-filter {
   margin-top: 12px;
   display: grid;
   gap: 10px;
+  overflow-wrap: anywhere;
+}
+.reader-argument-body > div {
+  min-width: 0;
+}
+.reader-argument-body .badge {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .reader-argument-body h4 {
   color: var(--dm-color-text-muted);

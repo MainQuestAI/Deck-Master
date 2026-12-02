@@ -205,6 +205,63 @@ test('page reader supports prev/next navigation, read-only argument summary, and
   assert.equal(updatedNext.disabled, true);
 });
 
+for (const navigateAway of [true, false]) {
+  test(`page image upload ${navigateAway ? 'preserves the next page text layer and remains visible on return' : 'switches to the original layer when staying on the upload page'}`, async () => {
+    const ws = sampleWorkspace();
+    ws.deck.pages[0].image = null;
+    await mount(ws);
+    await act(async () => { state.openPage('p1'); });
+
+    let finishUpload;
+    globalThis.fetch = async (url, options = {}) => {
+      if (options.method === 'POST') {
+        assert.equal(String(url), '/api/pages/p1/image');
+        return new Promise(resolve => {
+          finishUpload = () => {
+            ws.version += 1;
+            ws.deck.pages[0].image = { file: 'uploaded-p1.png', basis: 'img-v2:1' };
+            resolve(Response.json({ version: ws.version, page_id: 'p1', image: ws.deck.pages[0].image, image_url: '/api/files/uploaded-p1' }));
+          };
+        });
+      }
+      return Response.json(structuredClone(ws));
+    };
+    const tab = label => [...document.querySelectorAll('[role="tab"]')].find(item => item.textContent === label);
+    const pagerButton = label => [...document.querySelectorAll('.reader-pager button')].find(item => item.textContent === label);
+    assert.equal(tab('正文').getAttribute('aria-selected'), 'true');
+    const fileInput = document.querySelector('input[type="file"][aria-label="上传原图"]');
+    const file = new window.File([new Uint8Array([137, 80, 78, 71])], 'page.png', { type: 'image/png' });
+    Object.defineProperty(fileInput, 'files', { configurable: true, value: [file] });
+    await act(async () => { fileInput.dispatchEvent(new window.Event('change', { bubbles: true })); });
+    assert.equal(typeof finishUpload, 'function');
+    assert.equal(state.busy['upload-image'], true);
+    assert.equal(pagerButton('下一页').disabled, false);
+
+    if (navigateAway) {
+      await act(async () => { pagerButton('下一页').click(); });
+      assert.equal(state.currentPage, 'p2');
+      assert.equal(pagerButton('上一页').disabled, false);
+      assert.equal(tab('正文').getAttribute('aria-selected'), 'true');
+    }
+    await act(async () => { finishUpload(); });
+    assert.equal(Boolean(state.busy['upload-image']), false);
+
+    if (navigateAway) {
+      assert.equal(state.currentPage, 'p2');
+      assert.equal(tab('正文').getAttribute('aria-selected'), 'true');
+      assert.equal(tab('原图').getAttribute('aria-selected'), 'false');
+      assert.ok(document.querySelector('.view-head h1').textContent.includes(ws.deck.pages[1].content.title));
+      assert.ok(document.querySelector('.manuscript-card').textContent.includes(ws.deck.pages[1].content.title));
+      assert.equal(document.body.textContent.includes('尚无原图'), false);
+      await act(async () => { pagerButton('上一页').click(); });
+      assert.equal(state.currentPage, 'p1');
+      await act(async () => { tab('原图').click(); });
+    }
+    assert.equal(tab('原图').getAttribute('aria-selected'), 'true');
+    assert.equal(document.querySelector('.s4-artwork img')?.getAttribute('src'), '/api/files/uploaded-p1');
+  });
+}
+
 test('editor drawer section tabs filter views cleanly while preserving unsaved input across switches', async () => {
   await mount();
   await act(async () => { state.openPage('p1'); state.editPage('p1'); });
@@ -262,7 +319,15 @@ test('dark-mode reading styles use adaptive text-secondary rather than fixed lig
   assert.doesNotMatch(css, /\.continuous-item\s+p\s*\{[^}]*--dm-color-ink-secondary/);
 });
 
-test('content cards and gallery subtitle follow build_mode terminology across svg, native, and empty decks', async () => {
+test('argument reader allows long unbroken sources to wrap within the grid and badges', () => {
+  const css = readFileSync(new URL('./styles/app.css', import.meta.url), 'utf8');
+  assert.match(css, /\.reader-argument-body\s*\{[^}]*overflow-wrap:\s*anywhere\s*;/);
+  assert.match(css, /\.reader-argument-body\s*>\s*div\s*\{[^}]*min-width:\s*0\s*;/);
+  assert.match(css, /\.reader-argument-body\s+\.badge\s*\{[^}]*max-width:\s*100%\s*;/);
+  assert.match(css, /\.reader-argument-body\s+\.badge\s*\{[^}]*overflow-wrap:\s*anywhere\s*;/);
+});
+
+test('content cards and gallery subtitle follow build_mode terminology across svg, native, empty, and mixed decks', async () => {
   // Legacy pure SVG deck preserves SVG terminology for missing, stale, adopted, and gallery subtitle.
   const svgWs = sampleWorkspace({
     artifact_status: {
@@ -285,26 +350,28 @@ test('content cards and gallery subtitle follow build_mode terminology across sv
   await act(async () => { state.setScene('gallery'); });
   assert.ok(document.querySelector('.view-head p').textContent.includes('SVG 预览'));
 
-  // Empty build_mode never labels an adopted non-native page as SVG.
+  // An empty deck has no editable artifacts on either page.
   await act(async () => { root.unmount(); root = null; });
   const emptyWs = sampleWorkspace({
     artifact_status: {
       build_mode: 'empty',
       page_modes: {},
-      missing_pages: ['p2'],
+      missing_pages: ['p1', 'p2'],
       stale_pages: [],
       stale_images: [],
       incomplete_basis_pages: [],
     },
   });
-  emptyWs.deck.pages[0].svg = { file: 'p1.svg', basis: 'svg-v3:1' };
   await mount(emptyWs);
   await act(async () => { state.setScene('content'); });
   const emptyP1 = document.querySelector('article[aria-label^="第 1 页"]');
   const emptyP2 = document.querySelector('article[aria-label^="第 2 页"]');
-  assert.ok(emptyP1.textContent.includes('已采用'));
+  assert.ok(emptyP1.textContent.includes('可编辑页：未制作'));
   assert.equal(emptyP1.textContent.includes('SVG'), false);
   assert.ok(emptyP2.textContent.includes('可编辑页：未制作'));
+  assert.equal(emptyP2.textContent.includes('SVG'), false);
+  await act(async () => { state.setScene('gallery'); });
+  assert.ok(document.querySelector('.view-head p').textContent.includes('可编辑页预览'));
 
   // Native deck uses native labels across content cards and gallery subtitle.
   await act(async () => { root.unmount(); root = null; });
@@ -325,4 +392,27 @@ test('content cards and gallery subtitle follow build_mode terminology across sv
   assert.ok(document.querySelector('article[aria-label^="第 2 页"]').textContent.includes('原生还原：未制作'));
   await act(async () => { state.setScene('gallery'); });
   assert.ok(document.querySelector('.view-head p').textContent.includes('原生渲染预览'));
+
+  // A mixed deck labels each adopted artifact and leaves missing pages generic.
+  await act(async () => { root.unmount(); root = null; });
+  const mixedWs = sampleWorkspace({
+    artifact_status: {
+      build_mode: 'mixed',
+      page_modes: { p1: 'native', p2: 'svg' },
+      missing_pages: ['p3'],
+      stale_pages: [],
+      stale_images: [],
+      incomplete_basis_pages: [],
+    },
+  });
+  mixedWs.deck.pages[0].native = { file: 'p1.native.json', basis: 'svg-v3:1' };
+  mixedWs.deck.pages[1].svg = { file: 'p2.svg', basis: 'svg-v3:2' };
+  mixedWs.deck.pages.push({ ...structuredClone(mixedWs.deck.pages[1]), id: 'p3', svg: null });
+  await mount(mixedWs);
+  await act(async () => { state.setScene('content'); });
+  assert.ok(document.querySelector('article[aria-label^="第 1 页"]').textContent.includes('原生已采用'));
+  assert.ok(document.querySelector('article[aria-label^="第 2 页"]').textContent.includes('SVG 已采用'));
+  assert.ok(document.querySelector('article[aria-label^="第 3 页"]').textContent.includes('可编辑页：未制作'));
+  await act(async () => { state.setScene('gallery'); });
+  assert.ok(document.querySelector('.view-head p').textContent.includes('可编辑页预览'));
 });
