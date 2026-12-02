@@ -14,6 +14,11 @@ TOOL_FIXES = {
         "Debian/Ubuntu：sudo apt-get install -y poppler-utils。"
         "装好后重新运行 deck doctor。"
     ),
+    "pdftotext": (
+        "缺少 Poppler 的 pdftotext（用于读取 PDF 材料）。macOS：brew install poppler；"
+        "Debian/Ubuntu：sudo apt-get install -y poppler-utils。"
+        "装好后重新运行 deck doctor。"
+    ),
     "fc-match": (
         "缺少 Fontconfig 的 fc-match。macOS：brew install fontconfig；"
         "Debian/Ubuntu：sudo apt-get install -y fontconfig。"
@@ -38,7 +43,7 @@ FONT_HINT = (
 def diagnose(fonts):
     checks = [{"name": "python", "available": True, "path": sys.executable}]
     missing_tools = []
-    for name in ("soffice", "pdftoppm", "fc-match", "rsvg-convert"):
+    for name in ("soffice", "pdftoppm", "pdftotext", "fc-match", "rsvg-convert"):
         try:
             checks.append({"name": name, "available": True, "path": executable(name)})
         except NeedsTool as exc:

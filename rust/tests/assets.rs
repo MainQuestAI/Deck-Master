@@ -487,7 +487,7 @@ fn svg_registration_produces_decodable_png_or_reports_missing_renderer_and_never
             let file = result["asset"]["file"].as_str().unwrap();
             assert!(file.ends_with(".png"));
             let store = Store::open(path).unwrap();
-            let output = Command::new(std::env::var_os("DECK_TOOLS_PYTHON").unwrap())
+            let output = Command::new(std::env::var_os("DECK_TOOLS_PYTHON").expect("DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)"))
                 .args(["-c", "from PIL import Image; import sys; im=Image.open(sys.argv[1]); assert im.format=='PNG'; im.load(); assert im.size==(2,2)"])
                 .arg(store.file(file).unwrap()).output().unwrap();
             assert!(
@@ -899,7 +899,7 @@ fn exif_rotated_jpeg_asset_is_transposed_at_intake_and_passes_export_sanitize() 
     setup(path);
     let rotated = path.join("portrait.jpg");
     // Create a 20x10 JPEG with EXIF Orientation=6 (90 deg CW -> visual 10x20).
-    let output = Command::new(std::env::var_os("DECK_TOOLS_PYTHON").unwrap())
+    let output = Command::new(std::env::var_os("DECK_TOOLS_PYTHON").expect("DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)"))
         .args([
             "-c",
             "from PIL import Image; import sys; im=Image.new('RGB',(20,10),'teal'); ex=im.getexif(); ex[274]=6; im.save(sys.argv[1], format='JPEG', exif=ex.tobytes())",
@@ -918,7 +918,7 @@ fn exif_rotated_jpeg_asset_is_transposed_at_intake_and_passes_export_sanitize() 
     let stored_path = Store::open(path).unwrap().file(stored_name).unwrap();
 
     // Verify pixels were transposed to 10x20, orientation is 1, and sanitize accepts it.
-    let verify = Command::new(std::env::var_os("DECK_TOOLS_PYTHON").unwrap())
+    let verify = Command::new(std::env::var_os("DECK_TOOLS_PYTHON").expect("DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)"))
         .args([
             "-c",
             "from PIL import Image; from pathlib import Path; import sys; from deck_tools.sanitize import jpeg; p=Path(sys.argv[1]); im=Image.open(p); assert im.size==(10,20), im.size; assert im.getexif().get(274,1)==1; cleaned=jpeg(p.read_bytes(),'portrait.jpg'); assert cleaned.startswith(b'\\xff\\xd8')",

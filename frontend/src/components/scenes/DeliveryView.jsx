@@ -28,6 +28,39 @@ function ContentReviewSummary({ title, review, getPage, getPageNumStr, openPage 
   </div>;
 }
 
+const MAX_INLINE_WARNING_PAGES = 6;
+
+export function groupDeliveryWarnings(warnings) {
+  if (!Array.isArray(warnings) || warnings.length === 0) return [];
+  const grouped = [];
+  const sharedByGroup = new Map();
+  for (const item of warnings) {
+    if (!item || typeof item !== 'object') continue;
+    const rawPages = Array.isArray(item.pages) ? item.pages : item.page_id ? [item.page_id] : [];
+    if (item.code === 'shared_layout') {
+      if (item.group == null && Array.isArray(item.pages)) {
+        grouped.push({ ...item, pages: [...item.pages] });
+        continue;
+      }
+      const key = item.group != null ? `group:${item.group}` : `msg:${item.message || '__shared_layout__'}`;
+      let bucket = sharedByGroup.get(key);
+      if (!bucket) {
+        bucket = { ...item, pages: [] };
+        sharedByGroup.set(key, bucket);
+        grouped.push(bucket);
+      }
+      for (const pageId of rawPages) {
+        if (pageId && !bucket.pages.includes(pageId)) {
+          bucket.pages.push(pageId);
+        }
+      }
+    } else {
+      grouped.push({ ...item, pages: rawPages });
+    }
+  }
+  return grouped;
+}
+
 function formatDeliveryWarning(item, getPage, getPageNumStr) {
   if (item.message) return item.message;
   if (item.code === 'stale_image') {
@@ -55,7 +88,7 @@ export default function DeliveryView() {
     : buildResult?.content_review
       ? { title: '默认构建来源版本内容审阅', review: buildResult.content_review }
       : null;
-  const warnings = downloadStatus?.warnings ?? buildResult?.warnings ?? [];
+  const warnings = groupDeliveryWarnings(downloadStatus?.warnings ?? buildResult?.warnings ?? []);
   const hasDownloadablePptx = Boolean(defaultBuild || buildResult);
   return <div>
     <div className="view-head"><div><h1>任务与交付</h1><p>停止进行中的任务，构建并下载当前作品。</p></div><button className="button" onClick={() => openDrawer('history')}>版本历史与恢复</button></div>
@@ -74,12 +107,24 @@ export default function DeliveryView() {
       {warnings.length > 0 && <div className="s4-panel" aria-label="交付警告">
         <h3>交付警告</h3>
         <ul>{warnings.map((item, index) => {
-          const pageIds = Array.isArray(item.pages) ? item.pages : item.page_id ? [item.page_id] : [];
+          const visiblePages = (item.pages || []).filter(pageId => getPage(pageId));
+          const inlinePages = visiblePages.slice(0, MAX_INLINE_WARNING_PAGES);
+          const extraPages = visiblePages.slice(MAX_INLINE_WARNING_PAGES);
           return <li key={index}>
             <span>{formatDeliveryWarning(item, getPage, getPageNumStr)}</span>
-            {pageIds.map(pageId => getPage(pageId) && (
+            {inlinePages.map(pageId => (
               <button key={pageId} type="button" className="button tiny quiet" onClick={() => openPage(pageId)}>查看第 {getPageNumStr(pageId)} 页</button>
             ))}
+            {extraPages.length > 0 && (
+              <details className="warning-pages-more">
+                <summary>展开其余 {extraPages.length} 页</summary>
+                <div className="row">
+                  {extraPages.map(pageId => (
+                    <button key={pageId} type="button" className="button tiny quiet" onClick={() => openPage(pageId)}>查看第 {getPageNumStr(pageId)} 页</button>
+                  ))}
+                </div>
+              </details>
+            )}
           </li>;
         })}</ul>
       </div>}

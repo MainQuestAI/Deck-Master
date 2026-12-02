@@ -234,7 +234,7 @@ print(json.dumps({'preview':str(preview),'findings':[]}))
             let address = listener.local_addr().unwrap().to_string();
             let (sender, receiver) = mpsc::channel();
             thread::spawn(move || sender.send(listener.accept().unwrap().0).unwrap());
-            let python = std::env::var_os("DECK_TOOLS_PYTHON").unwrap();
+            let python = std::env::var_os("DECK_TOOLS_PYTHON").expect("DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)");
             let environment = [
                 ("DECK_TOOLS_PYTHON", wrapper.as_os_str()),
                 ("DECK_TEST_PYTHON", python.as_os_str()),
@@ -389,7 +389,9 @@ print(json.dumps({'preview': str(preview), 'findings': []}))
 "#,
         )
         .unwrap();
-        let python = std::env::var_os("DECK_TOOLS_PYTHON").unwrap();
+        let python = std::env::var_os("DECK_TOOLS_PYTHON").expect(
+            "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)",
+        );
         let adopted_a = deck(&project, &wrapper, &script, &python)
             .args(["run", "adopt", &id.to_string(), "p1"])
             .output()
@@ -1332,7 +1334,9 @@ fn http_adopt_matches_cli_with_candidates_and_existing_rejection_semantics() {
     ops::new(path, String::new()).unwrap();
     edit(path, 1, json!({"order":["p3"],"pages":[{"id":"p3"}]}));
     let bitmap = path.join("candidate.png");
-    let python = std::env::var_os("DECK_TOOLS_PYTHON").unwrap();
+    let python = std::env::var_os("DECK_TOOLS_PYTHON").expect(
+        "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)",
+    );
     assert!(
         Command::new(python)
             .args([
@@ -1364,15 +1368,17 @@ fn http_adopt_matches_cli_with_candidates_and_existing_rejection_semantics() {
         json!({"pages":[{"id":"p3","layout":"依据变化"}]}),
     );
     assert!(
-        Command::new(std::env::var_os("DECK_TOOLS_PYTHON").unwrap())
-            .args([
-                "-c",
-                "from PIL import Image; import sys; Image.new('RGB',(16,16),'navy').save(sys.argv[1])"
-            ])
-            .arg(&bitmap)
-            .status()
-            .unwrap()
-            .success()
+        Command::new(std::env::var_os("DECK_TOOLS_PYTHON").expect(
+            "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)"
+        ))
+        .args([
+            "-c",
+            "from PIL import Image; import sys; Image.new('RGB',(16,16),'navy').save(sys.argv[1])"
+        ])
+        .arg(&bitmap)
+        .status()
+        .unwrap()
+        .success()
     );
     let result = ops::run_result(path, id, "p3", &bitmap).unwrap();
     assert_eq!(result["adopted"], false);
@@ -1464,15 +1470,17 @@ fn http_adopts_cancelled_runs_late_result() {
     edit(path, 1, json!({"order":["p3"],"pages":[{"id":"p3"}]}));
     let bitmap = path.join("late.png");
     assert!(
-        Command::new(std::env::var_os("DECK_TOOLS_PYTHON").unwrap())
-            .args([
-                "-c",
-                "from PIL import Image; import sys; Image.new('RGB',(8,8)).save(sys.argv[1])"
-            ])
-            .arg(&bitmap)
-            .status()
-            .unwrap()
-            .success()
+        Command::new(std::env::var_os("DECK_TOOLS_PYTHON").expect(
+            "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)"
+        ))
+        .args([
+            "-c",
+            "from PIL import Image; import sys; Image.new('RGB',(8,8)).save(sys.argv[1])"
+        ])
+        .arg(&bitmap)
+        .status()
+        .unwrap()
+        .success()
     );
     let id = run_start(path, "image", &["p3".into()], None).unwrap()["runs"][0]["id"]
         .as_i64()
@@ -1514,15 +1522,17 @@ fn http_adopts_only_selected_page_of_two_page_run() {
     );
     let bitmap = path.join("current.png");
     assert!(
-        Command::new(std::env::var_os("DECK_TOOLS_PYTHON").unwrap())
-            .args([
-                "-c",
-                "from PIL import Image; import sys; Image.new('RGB',(8,8)).save(sys.argv[1])"
-            ])
-            .arg(&bitmap)
-            .status()
-            .unwrap()
-            .success()
+        Command::new(std::env::var_os("DECK_TOOLS_PYTHON").expect(
+            "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)"
+        ))
+        .args([
+            "-c",
+            "from PIL import Image; import sys; Image.new('RGB',(8,8)).save(sys.argv[1])"
+        ])
+        .arg(&bitmap)
+        .status()
+        .unwrap()
+        .success()
     );
     let pages = ["p1".into(), "p2".into()];
     let first = run_start(path, "image", &pages, None).unwrap()["runs"][0]["id"]
@@ -1542,9 +1552,19 @@ fn http_adopts_only_selected_page_of_two_page_run() {
         ops::run_call(path, id, page, false).unwrap();
     }
     ops::run_cancel(path, id).unwrap();
-    assert!(Command::new(std::env::var_os("DECK_TOOLS_PYTHON").unwrap())
-        .args(["-c", "from PIL import Image; import sys; Image.new('RGB',(16,16),'navy').save(sys.argv[1])"])
-        .arg(&bitmap).status().unwrap().success());
+    assert!(
+        Command::new(std::env::var_os("DECK_TOOLS_PYTHON").expect(
+            "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)"
+        ))
+        .args([
+            "-c",
+            "from PIL import Image; import sys; Image.new('RGB',(16,16),'navy').save(sys.argv[1])"
+        ])
+        .arg(&bitmap)
+        .status()
+        .unwrap()
+        .success()
+    );
     for page in &pages {
         assert_eq!(
             ops::run_result(path, id, page, &bitmap).unwrap()["adopted"],
@@ -1592,15 +1612,17 @@ fn http_rejects_adoption_after_page_deleted() {
     edit(path, 1, json!({"order":["p3"],"pages":[{"id":"p3"}]}));
     let bitmap = path.join("candidate.png");
     assert!(
-        Command::new(std::env::var_os("DECK_TOOLS_PYTHON").unwrap())
-            .args([
-                "-c",
-                "from PIL import Image; import sys; Image.new('RGB',(8,8)).save(sys.argv[1])"
-            ])
-            .arg(&bitmap)
-            .status()
-            .unwrap()
-            .success()
+        Command::new(std::env::var_os("DECK_TOOLS_PYTHON").expect(
+            "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)"
+        ))
+        .args([
+            "-c",
+            "from PIL import Image; import sys; Image.new('RGB',(8,8)).save(sys.argv[1])"
+        ])
+        .arg(&bitmap)
+        .status()
+        .unwrap()
+        .success()
     );
     let id = run_start(path, "image", &["p3".into()], None).unwrap()["runs"][0]["id"]
         .as_i64()
@@ -2515,7 +2537,9 @@ fn image_run_without_start_snapshot_keeps_result_as_candidate() {
         .execute("UPDATE runs SET start_version_id=NULL WHERE id=?", [id])
         .unwrap();
     let source = temp.path().join("image.png");
-    let python = std::env::var_os("DECK_TOOLS_PYTHON").unwrap();
+    let python = std::env::var_os("DECK_TOOLS_PYTHON").expect(
+        "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)",
+    );
     assert!(Command::new(python).args(["-c", "from PIL import Image; import sys; Image.new('RGB',(16,9),'white').save(sys.argv[1])"]).arg(&source).status().unwrap().success());
     let result = ops::run_result(temp.path(), id, "p1", &source).unwrap();
     assert_eq!(result["adopted"], false);

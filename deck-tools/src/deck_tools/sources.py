@@ -135,8 +135,11 @@ def _scalar_text(node) -> str | None:
 
 
 def _read_pdf(path: Path) -> SourceExtract:
-    tool = shutil.which("pdftotext")
-    if tool is None:
+    from .render import NeedsTool, executable
+
+    try:
+        tool = executable("pdftotext")
+    except NeedsTool:
         return SourceExtract(
             original_uri=str(path),
             original_sha256=measure_hash(path),

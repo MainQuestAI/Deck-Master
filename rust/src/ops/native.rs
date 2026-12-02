@@ -466,7 +466,7 @@ fn header_key(plan: &Value) -> Option<HeaderKey> {
 
 fn shared_layout_message(count: usize) -> String {
     format!(
-        "本 run 已有 {count} 页共用同一题头（标题框与第一条 shape 相同）。请按这张原图逐页测量，不要套同一题头。此提示不阻止交回或采用。"
+        "共有 {count} 页共用同一题头（标题框与第一条 shape 相同）。如原图本就使用统一页眉网格可忽略；否则请按原图逐页测量，不要套同一题头。此提示不阻止交回或采用。"
     )
 }
 
@@ -482,12 +482,16 @@ pub(super) fn shared_layout_warnings(pages: &[(&str, &Value)]) -> Vec<Value> {
         *counts.entry(key.clone()).or_insert(0) += 1;
     }
     let mut warnings = Vec::new();
+    let mut groups = HashMap::new();
     for (page_id, key) in &keyed {
         let count = counts[key];
         if count >= 3 {
+            let next_group = groups.len() + 1;
+            let group = *groups.entry(key.clone()).or_insert(next_group);
             warnings.push(json!({
                 "level": "warning",
                 "code": "shared_layout",
+                "group": group,
                 "page_id": page_id,
                 "message": shared_layout_message(count),
             }));
@@ -708,6 +712,41 @@ mod layout_warning_tests {
 
     fn plan(ops: Vec<Value>) -> Value {
         json!({"ops": ops})
+    }
+
+    #[test]
+    fn interleaved_header_groups_keep_distinct_first_seen_group_numbers() {
+        let pages: Vec<(String, Value)> = [
+            ("p1", 40),
+            ("p4", 80),
+            ("p2", 40),
+            ("p5", 80),
+            ("p3", 40),
+            ("p6", 80),
+        ]
+        .into_iter()
+        .map(|(id, x)| {
+            (
+                id.to_string(),
+                plan(vec![
+                    text_op(id, "title", json!([x, 30, 500, 48])),
+                    shape_op("rect", json!([24, 24, 10, 36])),
+                ]),
+            )
+        })
+        .collect();
+        let warnings = shared_layout_warnings(&plan_refs(&pages));
+        assert_eq!(warnings.len(), 6);
+        for (warning, (page_id, _)) in warnings.iter().zip(&pages) {
+            let expected_group = if ["p1", "p2", "p3"].contains(&page_id.as_str()) {
+                1
+            } else {
+                2
+            };
+            assert_eq!(warning["page_id"], *page_id);
+            assert_eq!(warning["group"], expected_group);
+            assert_eq!(warning["message"], shared_layout_message(3));
+        }
     }
 
     #[test]

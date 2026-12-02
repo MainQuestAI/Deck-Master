@@ -208,7 +208,9 @@ fn open_multi_page_run_keeps_replacements_and_delayed_results_as_candidates() {
     let a = path.join("a.png");
     let b = path.join("b.png");
     png(&a);
-    let python = std::env::var_os("DECK_TOOLS_PYTHON").unwrap();
+    let python = std::env::var_os("DECK_TOOLS_PYTHON").expect(
+        "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)",
+    );
     assert!(
         Command::new(python)
             .args([
@@ -274,7 +276,9 @@ fn changed_basis_manual_adoption_replaces_existing_image_and_keeps_stale_hint() 
     let id = start(path, 1);
     ops::run_call(path, id, "p1", false).unwrap();
     edit(path, json!({"pages":[{"id":"p1","layout":"新布局"}]}));
-    let python = std::env::var_os("DECK_TOOLS_PYTHON").unwrap();
+    let python = std::env::var_os("DECK_TOOLS_PYTHON").expect(
+        "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)",
+    );
     assert!(
         Command::new(python)
             .args([
@@ -1101,7 +1105,9 @@ fn page_three_redo_and_notes_only_edits_preserve_other_pages_and_existing_build(
             (file, bytes)
         })
         .collect();
-    let python = std::env::var_os("DECK_TOOLS_PYTHON").unwrap();
+    let python = std::env::var_os("DECK_TOOLS_PYTHON").expect(
+        "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)",
+    );
     assert!(Command::new(python).args(["-c", "from PIL import Image; import sys; Image.new('RGB',(16,16),'navy').save(sys.argv[1])"]).arg(&image).status().unwrap().success());
     let run = guarded_run(path, "image", &["p3".into()], None).unwrap();
     let id = run["runs"][0]["id"].as_i64().unwrap();

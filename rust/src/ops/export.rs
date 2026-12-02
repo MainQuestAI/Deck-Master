@@ -17,10 +17,11 @@ pub fn export_markdown(project: &Path) -> Result<(String, Value)> {
     let tx = store.read_transaction()?;
     let snapshot = store::current(&tx)?;
     let deck = snapshot.deck;
+    let rendered = crate::export::public_markdown(&deck)?;
     let mut status = artifact_status(&deck)?;
     status["version_id"] = json!(snapshot.version);
     status["content_review"] = content_review_status(&tx, snapshot.version, &deck)?;
-    Ok((crate::export::markdown(&deck), status))
+    Ok((rendered, status))
 }
 
 pub fn export_pptx(project: &Path) -> Result<Value> {

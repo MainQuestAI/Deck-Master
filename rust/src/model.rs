@@ -311,6 +311,10 @@ impl Evidence {
         Self::meaningful(&self.gap).is_some()
     }
 
+    pub fn ref_text(&self) -> Option<&str> {
+        Self::meaningful(&self.r#ref)
+    }
+
     pub fn gap_text(&self) -> Option<&str> {
         Self::meaningful(&self.gap)
     }

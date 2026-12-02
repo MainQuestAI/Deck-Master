@@ -30,6 +30,7 @@ const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { safeExportFilename } = await import('./api.js');
 const { default: App } = await import('./App.jsx');
+const { groupDeliveryWarnings } = await import('./components/scenes/DeliveryView.jsx');
 const { DeckMasterProvider, useDeckMaster } = await import('./context/DeckMasterContext.jsx');
 
 function sampleWorkspace(workspaceId = 'ws-demo-0001') {
@@ -545,4 +546,96 @@ test('an old open task remains visible with its final state after leaving the re
   await act(async () => { await context.refresh(); });
   assert.deepEqual(context.workspace.runs.at(-1), finished);
   assert.equal(requests.filter(url => url === '/api/runs/1').length, 1);
+});
+
+test('delivery view groups repeated shared_layout warnings into one item and collapses long page lists', async () => {
+  const ws = sampleWorkspace();
+  ws.deck.pages = Array.from({ length: 9 }, (_, index) => ({
+    id: `p${index + 1}`,
+    purpose: `说明 ${index + 1}`,
+    layout: '单栏',
+    notes: '',
+    todo: [],
+    refs: [],
+    kind: 'explanation',
+    argument: null,
+    content: { title: `第 ${index + 1} 页`, subtitle: '', body_blocks: [], labels: [], callouts: [], footnotes: [] },
+    image: null,
+    svg: null,
+    native: { file: `n${index + 1}.native.json`, basis: `svg-v3:${index + 1}` },
+    preview: `n${index + 1}.png`,
+  }));
+  const sharedMessage = '共有 9 页共用同一题头（标题框与第一条 shape 相同）。如原图本就使用统一页眉网格可忽略；否则请按原图逐页测量，不要套同一题头。此提示不阻止交回或采用。';
+  const groupedBuild = {
+    ...sampleBuildDetail,
+    warnings: [
+      { level: 'warning', code: 'stale_image', page_id: 'p1' },
+      ...ws.deck.pages.map(page => ({
+        level: 'warning',
+        code: 'shared_layout',
+        page_id: page.id,
+        message: sharedMessage,
+      })),
+    ],
+  };
+  globalThis.fetch = async (url) => {
+    if (String(url).startsWith('/api/builds/')) return Response.json(structuredClone(groupedBuild));
+    return Response.json(structuredClone(ws));
+  };
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(App))); });
+  await act(async () => { document.querySelector('#nav-delivery').click(); });
+
+  const warningPanel = document.querySelector('[aria-label="交付警告"]');
+  assert.ok(warningPanel);
+  const items = warningPanel.querySelectorAll('ul > li');
+  // 1 stale_image + 1 grouped shared_layout (instead of 9 duplicate lines)
+  assert.equal(items.length, 2);
+  const more = warningPanel.querySelector('details.warning-pages-more');
+  assert.ok(more);
+  assert.ok(more.querySelector('summary').textContent.includes('展开其余 3 页'));
+});
+
+
+test('shared layout grouping preserves explicit identities and independent legacy page lists', () => {
+  const message = '共有 3 页共用同一题头';
+  const warnings = [1, 4, 2, 5, 3, 6].map(id => ({
+    code: 'shared_layout', group: id <= 3 ? 1 : 2, page_id: `p${id}`, message,
+  }));
+  assert.deepEqual(groupDeliveryWarnings(warnings).map(item => item.pages), [['p1', 'p2', 'p3'], ['p4', 'p5', 'p6']]);
+  const legacy = [
+    { code: 'shared_layout', pages: ['p1', 'p2', 'p3'], message },
+    { code: 'shared_layout', pages: ['p4', 'p5', 'p6'], message },
+  ];
+  assert.deepEqual(groupDeliveryWarnings(legacy), legacy);
+  assert.deepEqual(groupDeliveryWarnings([
+    { code: 'shared_layout', group: 'first', page_id: 'p1', message },
+    { code: 'shared_layout', group: 'first', page_id: 'p2', message },
+    { code: 'shared_layout', page_id: 'p3', message },
+  ]).map(item => item.pages), [['p1', 'p2'], ['p3']]);
+});
+
+test('delivery view keeps two three-page header groups separate even with identical warning messages', async () => {
+  const ws = sampleWorkspace();
+  const template = ws.deck.pages[0];
+  ws.deck.pages = Array.from({ length: 6 }, (_, index) => ({
+    ...structuredClone(template), id: `p${index + 1}`,
+  }));
+  const warnings = [1, 4, 2, 5, 3, 6].map(id => ({
+    level: 'warning', code: 'shared_layout', group: id <= 3 ? 1 : 2,
+    page_id: `p${id}`, message: '共有 3 页共用同一题头（标题框与第一条 shape 相同）。',
+  }));
+  assert.deepEqual(groupDeliveryWarnings(warnings).map(item => item.pages), [['p1', 'p2', 'p3'], ['p4', 'p5', 'p6']]);
+  globalThis.fetch = async (url) => String(url).startsWith('/api/builds/')
+    ? Response.json({ ...structuredClone(sampleBuildDetail), warnings })
+    : Response.json(structuredClone(ws));
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(App))); });
+  await act(async () => { document.querySelector('#nav-delivery').click(); });
+  const items = [...document.querySelectorAll('[aria-label="交付警告"] ul > li')];
+  assert.equal(items.length, 2);
+  assert.deepEqual(items.map(item => [...item.querySelectorAll('button')].map(button => button.textContent)), [
+    ['查看第 01 页', '查看第 02 页', '查看第 03 页'],
+    ['查看第 04 页', '查看第 05 页', '查看第 06 页'],
+  ]);
 });

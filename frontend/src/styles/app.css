@@ -1620,6 +1620,12 @@ select.select-filter {
 }
 /* S4 live data uses the existing tokens and workspace geometry. */
 .s4-panel { background: var(--dm-color-surface); border: 1px solid var(--dm-color-border); border-radius: var(--dm-radius-panel); padding: 20px; margin: 16px 0; }
+.visual-basis-panel { padding: 14px 16px; margin: 12px 0; }
+.visual-basis-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.visual-swatch { gap: 5px; }
+.visual-swatch::before { display: none; }
+.visual-swatch-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--dm-color-border); flex-shrink: 0; }
+.warning-pages-more { margin-top: 6px; }
 .s4-empty { padding: 36px 20px; text-align: center; color: var(--dm-color-text-muted); }
 .s4-empty button { margin-top: 12px; }
 .s4-message { padding: 16px; margin: 12px 0; border: 1px solid var(--dm-color-warning-border); border-radius: var(--dm-radius-control); background: var(--dm-color-warning-bg); color: var(--dm-color-warning-text-strong); overflow-wrap: anywhere; }
