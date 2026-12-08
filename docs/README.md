@@ -20,6 +20,7 @@
 | 产品理念 | [核心理念](product-philosophy.md) | 商业表达任务与有效加工标准 |
 | UI 视觉与交互 | [DESIGN](../DESIGN.md) | 本机工作台视觉规则与现行交互约束 |
 | 开发规范 | [AGENTS](../AGENTS.md) | 最高开发规范、命令与验证标准 |
+| 智能体文档优化计划 | [面向智能体文档优化方案](specs/agent-facing-docs-optimization.md) | `AGENTS`、四角色 Skill 与共享参考文档的分阶段精简与门禁替代计划（仅计划，未执行） |
 | 贡献与维护 | [CONTRIBUTING](../CONTRIBUTING.md)、[Issue 维护](issue-maintenance.md)、[SUPPORT](../SUPPORT.md)、[SECURITY](../SECURITY.md) | 提交规范、分流流程与安全报告 |
 | 发版记录 | [releases](releases/README.md)、[CHANGELOG](../CHANGELOG.md) | 各版本变更与已知限制（[2.0.0 准备记录](releases/2.0.0.md)；已发布版本与附件见 [GitHub Releases](https://github.com/MainQuestAI/Deck-Master/releases)） |
 | 质量基准 | [benchmarks](../benchmarks/README.md)、[盲评模板](../benchmarks/blind-review-template.md) | 纯合成内容夹具 F1–F3、27 页 native 基准与两段式 Q1-A 盲评协议 |
