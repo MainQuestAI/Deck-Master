@@ -37,7 +37,7 @@
 | 归类 | 代表文件 | 校正后处置结论 |
 | --- | --- | --- |
 | 低风险卫生（附前置条件） | `docs/specs/README.md` | 可删但收益低；如删除，先确认其历史归档 Release 说明已完整收口在 [docs/README.md](../README.md)，再清理孤立指针。 |
-| 迁出/归档或保留（**非裸删**） | `deck-skill/references/method-sources.md` | **不得标「现在可删」并裸删**。`M01–M10` 页脚全部相对链接到该文件，且 `tests/install/test_skill_entries.py` 校验全树链接与锚点；四角色默认阅读未列它，保留不会膨胀默认载入。正确做法：迁出默认技能树（如 `docs/research/` 或归档）并**同 PR 更新 M01–M10 页脚链接**，或继续保留。 |
+| 迁出/归档或保留（**非裸删**） | `deck-skill/references/method-sources.md` | **不得标「现在可删」并裸删**。`M01–M10` 页脚全部相对链接到该文件，且 `tests/install/test_skill_entries.py` 校验全树链接与锚点；同时源码安装（`scripts/install.sh:410`）与预编译打包（`.github/workflows/release.yml:70–72`）**只复制 `deck-skill/`、不交付 `docs/`**，若直接把文件迁到 `docs/research/` 并改成指向 `docs/` 的相对路径，仓库内检查虽能通过，但已安装技能目录与发行包内会产生死链。由于四角色默认阅读本就未列它（保留不膨胀默认载入），正确做法：**优先保留在随包交付的 `deck-skill/` 树内**；若确需迁出 `deck-skill/`，须同 PR 改造安装与打包交付并补「已安装目录链接校验」（或不再在 `M01–M10` 中保留跨出 `deck-skill/` 的本地相对链接）。 |
 | 运行时/安装合同（**不可整删**） | `deck-skill/references/commands.md` | **绝不可整文件删除**。`scripts/install.sh` 会改写安装副本中的 `<prefix>/bin/deck` 占位符；`test_skill_entries.py` 用三条测试钉死它（占位符 + `≤120` 行、CLI 叶子子命令对齐、四角色默认阅读必列）。仅允许裁剪被 `--help` 重复枚举的选项，**必须保留全部 Host 陷阱**（见下方详述）。 |
 | 编译/运行期内嵌合同（**先改交付再议删减**） | `native-plan.md`、`svg-subset.md`、`design-system.md`、`native-reconstruction.md`、`reconstruction.md` | **不是可选散文**。五份文件均被 `rust/src/prompts.rs` 通过 `include_str!` 编译进二进制并写入运行时工作目录（`design-system.md` 另被 `rust/tests/delivery.rs` `include_str!` 引用）。`design-system.md` 的绘图判断不能被 `deck doctor --fonts` 替代；`plan v1` 当前**没有现成 JSON Schema**（Schema 属后续提案，非现状）。必须先调整 Host / `prompts.rs` 交付路径与测试，不得标为普通「迁机制后即删」。 |
 | 局部可量化数值表 | `DESIGN.md` | 仅可压缩已被 CSS token 承接的数值表。现有 `frontend/scripts/lint-css-tokens.mjs` 与 `token-lint.test.js` 仅覆盖 token 块外颜色字面量与 `!important` 原因注释，**不覆盖**间距、字号或 WebUI 交互规则；交互约束须保留。 |
@@ -60,8 +60,8 @@
 
 1. **内嵌与交付测试**：检索 `rust/src/prompts.rs`、`rust/tests/delivery.rs` 等处的 `include_str!` 引用，运行 delivery 与 native 相关测试，确认不破坏编译与运行期 `task.md` 内容。
 2. **安装改写合同**：核对 `scripts/install.sh` 对 `commands.md` 中 `<prefix>/bin/deck` 占位符的替换逻辑与安装脚本测试（`tests/install/test_install.py`）。
-3. **技能结构与预算测试**：运行 `tests/install/test_skill_entries.py`，核验全树链接与锚点解析、四角色 `≤30 KB` 默认阅读预算、`commands.md` 行上限与 CLI 叶子子命令对齐、禁用词检查全部通过。
-4. **发行打包影响**：`.github/workflows/release.yml` 会整棵复制 `deck-skill/` 打入预编译发行包，删改其中文件会改变发行包内容与 `skill-files.sha256` 等校验摘要，须同步评估发布校验影响。
+3. **技能结构、预算与安装态链接测试**：运行 `tests/install/test_skill_entries.py`，核验全树链接与锚点解析、四角色 `≤30 KB` 默认阅读预算、`commands.md` 行上限与 CLI 叶子子命令对齐、禁用词检查全部通过；若改动涉及跨出 `deck-skill/` 的链接，须额外核验**已安装目录布局（不含 `docs/`）**下所有相对链接仍可解析。
+4. **发行打包与安装交付影响**：`scripts/install.sh:410` 与 `.github/workflows/release.yml:70–72` 仅整棵复制 `deck-skill/`（不打包 `docs/`），删改或跨目录迁出文件既会改变发行包与 `skill-files.sha256` 等校验摘要，也可能导致安装副本出现相对路径断链。
 5. **不可机械替代边界复核**：明确检查待删段落是否属于语义判断而非纯字段校验——典型例子是 `gap` 登记：`gap_list` 只聚合已写入的 `evidence.gap` 与 `todo`，无法拦截「本应登记为硬性缺口却写成普通正文散文」这类 AC-04 风格漏记，相关写作判断散文不得先行删减。
 
 ## 6. 建议切片顺序（分阶段）
@@ -73,7 +73,7 @@
 1. **建立机械依赖对照表**：汇总全仓「入链 + `include_str!` 内嵌 + `install.sh` 改写 + 测试断言」映射，将 `method-sources.md`、`native-plan.md`、`svg-subset.md`、`design-system.md`、`commands.md` 正式移出错误的「可直接删 / 独立可删」分桶，并把 `CONTRIBUTING.md`、`.github/PULL_REQUEST_TEMPLATE.md`、`docs/issue-maintenance.md` 及 `prompts.rs` 生成的 `task.md` 纳入后续盘点视野。
 2. **清理零风险卫生项**：
    - 仅删除已被现有机制覆盖且不破坏任何测试的明显重复句；
-   - `method-sources.md`：按需选「迁出默认 `deck-skill/references/`（如 `docs/research/` 或归档）+ 同 PR 改完 M01–M10 页脚链接」或直接保持现状；
+   - `method-sources.md`：**优先保留在随包交付的 `deck-skill/` 树内**（本就不在默认阅读中）；若确需迁出到 `deck-skill/` 之外（如 `docs/research/`），同 PR 须同步更新 `M01–M10` 页脚并保证**已安装目录（不含 `docs/`）内无死链**（要么同步改 `scripts/install.sh` 与 `.github/workflows/release.yml` 交付目标路径并加安装态链接测试，要么不再使用跨出 `deck-skill/` 的本地相对链接）；
    - `docs/specs/README.md`（可选）：先核对历史归档 Release 说明已完整落在 `docs/README.md`，再决定是否删除。
 
 ### Phase 1：补齐机制门禁（可并行）
@@ -123,7 +123,7 @@
 
 ## 8. 误删风险清单
 
-1. **死链击穿全树**：裸删 `method-sources.md` 而不改 `M01–M10` 页脚，直接产生 10 处死链并导致 `test_skill_entries.py` 失败。
+1. **死链击穿全树或安装副本**：裸删 `method-sources.md` 而不改 `M01–M10` 页脚，直接产生 10 处死链并导致 `test_skill_entries.py` 失败；即使改了相对路径，若迁出 `deck-skill/` 至 `docs/` 而未同步调整安装与打包交付（`scripts/install.sh:410`、`.github/workflows/release.yml:70–72`），仍会在已安装技能目录中产生死链。
 2. **四角色入口与安装同断**：整删或过度裁剪 `commands.md` 会同时破坏 `scripts/install.sh` 的 `<prefix>/bin/deck` 改写、四角色默认阅读合同、CLI 叶子命令对齐测试，并丢失 7 项 Host 关键陷阱。
 3. **编译失败或运行期 `task.md` 退化**：误将 `native-plan.md`、`svg-subset.md`、`design-system.md`、`native-reconstruction.md`、`reconstruction.md` 当独立散文删改，会触发 `rust/src/prompts.rs` 与 `rust/tests/delivery.rs` 的 `include_str!` 失败或静默改变发给 Host 的指令。
 4. **守卫真空与环境踩坑回潮**：在 `pyo3` 架构测试、`unwrap_used` lint 等门禁未落地前大瘦 `AGENTS.md`，或在精简时删掉 `uv venv` / macOS `/private` / worktree 独立 `.venv` / `DECK_TOOLS_PYTHON` 指针，会导致边界无人看守与本地开发反复踩坑。
@@ -134,7 +134,7 @@
 
 | 阶段 | 完成判定标准 |
 | --- | --- |
-| **Phase 0** | 机械依赖对照表完整覆盖入链、`include_str!`、`install.sh` 与测试；任何卫生项 PR 均实现死链清零，且 `.venv/bin/python -m pytest -q tests/install --basetemp="$HOME/.cache/deck-pytest/install"` 全绿。 |
+| **Phase 0** | 机械依赖对照表完整覆盖入链、`include_str!`、`install.sh` 与测试；任何卫生项 PR 均实现仓库内与**已安装 `deck-skill/` 布局下**死链清零，且 `.venv/bin/python -m pytest -q tests/install --basetemp="$HOME/.cache/deck-pytest/install"` 全绿。 |
 | **Phase 1** | 新增门禁均配正反例测试并在本地与 `.github/workflows/rust.yml`（`core` / `macos` / `render` 视改动范围）全绿；不以口头承诺算已强制。 |
 | **Phase 2** | 每处删减均能指明其对应的已绿门禁条目；`cargo test`（含 `delivery` / `native`）、`frontend` `npm test && npm run lint:css && npm run build`、`deck-tools` pytest 与 `tests/install/test_skill_entries.py` 全部通过；Host 陷阱、交互规则与缺口判断零流失。 |
 | **Phase 3** | `AGENTS.md` / `SKILL.md` 改动已获项目负责人确认；四角色默认阅读保持在 `≤30 KB` 预算内且 `test_skill_entries.py` 全绿；§6 七项必留主张与环境避坑指针逐条可查。 |
