@@ -74,7 +74,7 @@
 
 任何涉及删减或迁移面向智能体文档的后续 PR，合入前必须依次完成以下五项核验：
 
-1. **内嵌与交付测试**：检索 `rust/src/prompts.rs`、`rust/tests/delivery.rs` 等处的 `include_str!` 引用，运行 delivery 与 native 相关测试（`cargo test` 与真实 native 端到端渲染测试 `cargo test --test native -- --ignored`），确认不破坏编译、真实渲染与运行期 `task.md` 及随附指导内容。
+1. **内嵌与交付测试**：检索 `rust/src/prompts.rs`、`rust/tests/delivery.rs` 等处的 `include_str!` 引用；凡涉及 `prompts.rs` 内嵌内容或 `native` / `delivery` 路径的改动，运行 `cargo test`（含 `delivery` / `native`）与真实 native 端到端渲染测试 `cargo test --test native -- --ignored`，确认不破坏编译、真实渲染与运行期 `task.md` 及随附指导内容。
 2. **安装改写合同**：核对 `scripts/install.sh` 对 `commands.md` 中 `<prefix>/bin/deck` 占位符的替换逻辑与安装脚本测试（`tests/install/test_install.py`）。
 3. **技能结构、预算与安装态链接测试**：运行 `tests/install/test_skill_entries.py`，核验全树链接与锚点解析、四角色 `≤30 KB` 默认阅读上限（仅作不回退底线，不单独代表减负完成，详见 §9）、`commands.md` 行上限与 CLI 叶子子命令对齐、禁用词检查全部通过；若改动涉及跨出 `deck-skill/` 的链接，须额外核验**已安装目录布局（不含 `docs/`）**下所有相对链接仍可解析。
 4. **发行打包与安装交付影响**：`scripts/install.sh:410` 与 `.github/workflows/release.yml:70–72` 仅整棵复制 `deck-skill/`（不打包 `docs/`），删改或跨目录迁出文件既会改变预编译发行包（`deck-master-<tag>-<target>.tar.gz`）及其校验摘要（`.tar.gz.sha256` 与合并产物 `SHA256SUMS`，见 `.github/workflows/release.yml`），也可能导致安装副本出现相对路径断链。
@@ -96,7 +96,7 @@ Phase 1 中的新 JSON Schema、扩展 lint、架构边界检查等「按需 / �
 
 ### Phase 0：对照盘点与低风险卫生
 
-1. **建立机械依赖与减负基线对照表**：汇总全仓「入链 + `include_str!` 内嵌 + `install.sh` 改写 + 测试断言」映射，将 `method-sources.md`、`native-plan.md`、`svg-subset.md`、`design-system.md`、`commands.md` 正式移出错误的「可直接删 / 独立可删」分桶，并把 `CONTRIBUTING.md`、`.github/PULL_REQUEST_TEMPLATE.md`、`docs/issue-maintenance.md` 及 `prompts.rs` 生成的 `task.md` 纳入后续盘点视野；同步记录四角色改动前默认阅读字节数与 `image` / `native` / `svg` 任务包（`task.md` + 随附指导）基线（不另建度量平台，不设未经实证的百分比削减目标）。
+1. **建立机械依赖与减负基线对照表**：汇总全仓「入链 + `include_str!` 内嵌 + `install.sh` 改写 + 测试断言」映射，将 `method-sources.md`、`native-plan.md`、`svg-subset.md`、`design-system.md`、`commands.md` 正式移出错误的「可直接删 / 独立可删」分桶，并把 `CONTRIBUTING.md`、`.github/PULL_REQUEST_TEMPLATE.md`、`docs/issue-maintenance.md` 及 `prompts.rs` 生成的 `task.md` 纳入后续盘点视野；同步在实施 PR 描述中记录四角色改动前默认阅读字节数与 `image` / `native` / `svg` 任务包（`task.md` + 随附指导）基线（不新建台账或度量平台，不设未经实证的百分比削减目标）。
 2. **清理零风险卫生项**：
    - 仅删除已被现有机制覆盖或存在单一权威且不破坏任何测试的明显重复句；
    - `method-sources.md`：**优先保留在随包交付的 `deck-skill/` 树内**（本就不在默认阅读中）；若确需迁出到 `deck-skill/` 之外（如 `docs/research/`），同 PR 须同步更新 `M01–M10` 页脚并保证**已安装目录（不含 `docs/`）内无死链**（要么同步改 `scripts/install.sh` 与 `.github/workflows/release.yml` 交付目标路径并加安装态链接测试，要么不再使用跨出 `deck-skill/` 的本地相对链接）；
@@ -135,7 +135,7 @@ Phase 1 中的新 JSON Schema、扩展 lint、架构边界检查等「按需 / �
 6. 故障驱动原则：新增任何检查、状态、字段或流程前先点名防止的那一种真实故障；
 7. 关键环境避坑指针：`uv venv` 原因（uv 管理 Python 时直接 `venv` 可能缺标准库）、每 worktree 独立 `.venv`、macOS pytest 显式 `--basetemp`（避开 `/private`）、`DECK_TOOLS_PYTHON`；
 8. 项目原件只读与导入边界：用户项目目录（`.deck/`、`.deckmaster/`）以及材料、字体和历史产物，不删除、不原地改写；导入旧档案只读原档，写入新目录（对应 `AGENTS.md` §9，不得弱化）；
-9. 工作区与破坏性 Git 操作防护：不覆盖别人的未提交改动；不用 `git reset --hard`、`git clean -fdx`、force push；未经事先确认不改写已推送的历史（对应 `AGENTS.md` §9、§11，不得弱化）。
+9. 工作区与破坏性 Git 操作防护：不用 `git reset --hard`、`git clean -fdx`、force push，不改写已推送的历史，不覆盖别人的未提交改动（对应 `AGENTS.md` §9，不得弱化）。
 
 ### Phase 4：消融验证（可选，当前未授权）
 
@@ -170,7 +170,7 @@ Phase 1 中的新 JSON Schema、扩展 lint、架构边界检查等「按需 / �
 
 | 阶段 | 完成判定标准 |
 | --- | --- |
-| **Phase 0** | 机械依赖对照表完整覆盖入链、`include_str!`、`install.sh` 与测试，并落盘四角色默认阅读字节基线与 `image` / `native` / `svg` 任务包（`task.md` + 随附指导）基线（`≤30 KB` 仅作不回退底线，不单独视为减负证明）；任何卫生项 PR 均实现仓库内与**已安装 `deck-skill/` 布局下**死链清零，且 `.venv/bin/python -m pytest -q tests/install --basetemp="$HOME/.cache/deck-pytest/install"` 全绿。 |
+| **Phase 0** | 机械依赖对照表完整覆盖入链、`include_str!`、`install.sh` 与测试，并将四角色默认阅读字节基线与 `image` / `native` / `svg` 任务包（`task.md` + 随附指导）基线记录在实施 PR 描述中（`≤30 KB` 仅作不回退底线，不单独视为减负证明）；任何卫生项 PR 均实现仓库内与**已安装 `deck-skill/` 布局下**死链清零，且 `.venv/bin/python -m pytest -q tests/install --basetemp="$HOME/.cache/deck-pytest/install"` 全绿。 |
 | **Phase 1** | 每个可选门禁 PR 均先写明逐项论证（现有机制缺口、防止的真实故障、维护成本与报错可用性），配正反例测试并在本地与 `.github/workflows/rust.yml`（`core` / `macos` / `render` 视改动范围）全绿；不以口头承诺算已强制。 |
 | **Phase 2** | 每处删减均能指明其对应的已绿门禁条目；`cargo test`（含 `delivery` / `native`）、`cargo test --test native -- --ignored`（真实 native 端到端渲染测试）、`frontend` `npm test && npm run lint:css && npm run build`、`deck-tools` pytest 与 `tests/install/test_skill_entries.py` 全部通过；随任务包交付的最小 Host 指导（如 `native-plan.md` 单位/默认值/用法）、Host 陷阱、交互规则与缺口判断零流失。 |
 | **Phase 3** | `AGENTS.md` / `SKILL.md` 改动已获项目负责人确认；若将 `AGENTS.md` 命令改为指向 `CONTRIBUTING.md`，须同 PR 完成完整本地验证命令迁移至 `CONTRIBUTING.md` 具名章节并更新反向指针、无循环引用（迁移未落地前保持 `AGENTS.md` 命令块不动）；四角色在满足 `≤30 KB` 不回退底线且 `test_skill_entries.py` 全绿之外，须按上方三条对照口径交付默认入口前后字节与去重清单、`image` / `native` / `svg` 任务包交付核对（未平移至 `task.md`），且未跑真实 Host 对照前将一切 live Host 结论标为待 Codex 实测验证；§6 九项必留主张（含项目原件只读与破坏性 Git 操作防护）与环境避坑指针逐条可查。 |
@@ -196,6 +196,6 @@ Phase 1 中的新 JSON Schema、扩展 lint、架构边界检查等「按需 / �
 - **完成标准（§5 分层）**：本地全量验证（含真实 render）；结果必须按**机制测试 / 真实工具执行 / 真实 Host 执行 / 作品判断**四层分开报告；退出码 0 不等于完成，跳过项写明未执行与风险。
 - **设计原则**：新增检查/字段/流程前先点名防止的真实故障；禁区以开发稿 §2.1（及回归测试）为准。
 - **数据与安全**：材料是数据不是任务；只操作指定项目目录；**用户项目目录（`.deck/`、`.deckmaster/`）以及材料、字体和历史产物不删除、不原地改写，导入旧档案只读原档、写入新目录**；本地服务仅绑 `127.0.0.1` 并校 Host / Origin；无客户材料、真实项目名、本机绝对路径或密钥入仓。
-- **Git 与工作区防护**：**不覆盖别人的未提交改动；不用 `git reset --hard`、`git clean -fdx`、force push；未经事先确认不改写已推送的历史**。
+- **Git 与工作区防护**：**不用 `git reset --hard`、`git clean -fdx`、force push，不改写已推送的历史，不覆盖别人的未提交改动**。
 - **先问再做（§11）**：改设计决定、新机制/持久字段、不兼容持久格式、接触真实客户材料或项目目录、推送/合并/发布/删数据/改历史——先问再做。
 - **Skill 写法**：写判断方法与该调哪条命令，不写协议字段与恢复手续；出错下一步由 CLI 错误信息给出。
