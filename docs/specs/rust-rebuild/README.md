@@ -77,7 +77,7 @@ Rust 仅通过子进程数组参数调用 `deck_tools`，不嵌入 Python。方�
 - `run start native` 只要求目标页已有采用的原图。缺图时列出这些页，不创建任务。旧任务的启动快照缺原图时，补图后须重新启动还原。
 - `run call` 仅用于 `image`：写事务内核对 run 为 `open`、未超 `max_calls`（默认页数×2）、目标页当前 `basis` 未变，已处于 `started`（结果未知）需 `--retry`。
 - `run start` 在同一事务保存启动版本 `start_version_id`，原图起点和 native 正文/裁图/校验依据从该历史版本读取，不依赖可删除的 `work/` 文件。旧 run 起始版本为 `NULL` 时，生图保留候选、native 回退当前页校验。
-- `run result` 交回结果：首次 `image` 在 `open`、依据未变且原图仍与启动版本一致时自动采用；重交、取消后或依据已变均保存为 `unadopted` 候选。`native` 始终保存为 `unadopted` 候选并返回 `render_png` 与并排图；`run adopt` 对 `native` 要求非空白 `--note`（纯确认语返回 `note_unspecific` 提示）。
+- `run result` 交回结果：首次 `image` 在 `open`、依据未变且原图仍与启动版本一致时自动采用；重交、取消后或依据已变均保存为 `unadopted` 候选。`native` 始终保存为 `unadopted` 候选并返回 `render_png` 与并排图；`run adopt` 对 `native` 要求非空白 `--note`（纯确认语返回 `note_unspecific` 提示）。CLI 可用 `--expected-file` 指定已对照的候选，与 WebUI 共用同一检查。候选已更新时返回冲突，原有调用可省略该参数。
 - `deck icon search <query>`、`deck run crop`、`deck run validate` 为一等 CLI 命令，分别封装 Tabler 图标检索、原图局部裁片与 `plan v1` 预检。native 警告（`repeated_atom`/`orphan_column_label`/`canvas_not_original`/`shared_layout`/`note_unspecific`）均不阻断且不改回读 `status`。
 
 ### 4.3 构建、母版主题与审阅

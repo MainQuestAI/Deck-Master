@@ -7,7 +7,7 @@
 ## 交付位置
 
 使用 `deck run start native` 准备任务，`deck run validate` 预检，`deck run result` 交回该页 plan。
-每页看并排图，用 `deck run adopt --note` 写入实际对照结论并采用。
+每页看并排图，用 `deck run adopt --expected-file <候选文件名> --note` 写入实际对照结论并采用。
 范围内各页完成后调用 `deck build`，再用 `deck export pptx` 取得成品路径。
 命令见 [commands.md](commands.md#原图native-与构建)，`plan.json` 字段与原语规范见 [native-plan.md](native-plan.md)。
 
@@ -192,7 +192,7 @@ plan 的坐标单位是这一页原图的像素。
 主要信息能编辑与空间关系保真需要同时满足。
 
 对照完成后写一行实际结论，说明检查对象及仍有的差异。
-用 `deck run adopt <run> <page> --note '标题框在原图标题带内，左侧三列与原图同序，底部限定条件保留'` 保存结论并采用候选。
+用 `deck run adopt <run> <page> --expected-file <候选文件名> --note '标题框在原图标题带内，左侧三列与原图同序，底部限定条件保留'` 保存结论并采用候选。
 结论必须非空。只写「已核对」或「已查看并排图」这类确认用语时，采用仍会完成，并提示 `note_unspecific`。
 只交回未采用的候选不会进入构建。
 不要用固定通过话术替代实际阅图。

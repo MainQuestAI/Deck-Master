@@ -48,7 +48,7 @@ deck --project "$DECK_PROJECT" asset add <素材ID> <文件> --page p1 --source 
 deck --project "$DECK_PROJECT" run start image --pages p1,p2 [--max-calls N]
 deck --project "$DECK_PROJECT" run call <run> p1 [--retry]
 deck --project "$DECK_PROJECT" run result <run> p1 <图片文件>
-deck --project "$DECK_PROJECT" run adopt <run> p1
+deck --project "$DECK_PROJECT" run adopt <run> p1 --expected-file <已看过的候选文件名>
 
 # 2. native 逐页还原，仅选择已采用原图的页面（plan v1 见 native-plan.md）
 deck --project "$DECK_PROJECT" run start native --pages p1,p2
@@ -56,8 +56,9 @@ deck icon search <关键词> --limit 12
 deck --project "$DECK_PROJECT" run crop <run> p1 --bbox x,y,w,h --name <名称>
 deck --project "$DECK_PROJECT" run validate <run> p1 <plan.json>
 deck --project "$DECK_PROJECT" run result <run> p1 <plan.json>
-deck --project "$DECK_PROJECT" run adopt <run> p1 --note '<对照原图的一行实际结论>'
+deck --project "$DECK_PROJECT" run adopt <run> p1 --expected-file <已看过的候选文件名> --note '<对照原图的一行实际结论>'
 
+# 候选文件名取自所看预览对应的 run result.file，续接时取 run show 中的 result_file。候选更新后重新看图。
 # 3. 任务查看与取消（旧 SVG 作品用 run start svg）
 deck --project "$DECK_PROJECT" run show [<run>]
 deck --project "$DECK_PROJECT" run cancel <run>

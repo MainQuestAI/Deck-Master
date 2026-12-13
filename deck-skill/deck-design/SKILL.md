@@ -37,8 +37,8 @@ description: 用 Rust deck 做已有正文的页面设计、样页和指定页�
 蓝图仍可用的局部返修直接修该页 `plan`；需要新蓝图时才从生图开始（完整命令见 [commands.md](references/commands.md#原图native-与构建)）：
 
 1. **需要新蓝图时：** `deck run start image`，每次调用前 `deck run call`，将 `task.md` 原文作为 ImageGen prompt、仅附 `attachments.json` 中文件。
-2. **需要新蓝图时：** `deck run result` 交回并比对，按需 `deck run adopt`；取消后或依据已变的结果只保存。
-3. **逐页还原：** 按 [native-reconstruction.md](references/native-reconstruction.md) 与 [native-plan.md](references/native-plan.md) 准备 `deck run start native`，按需 `deck icon search` / `deck run crop` / `deck run validate`，用 `deck run result` 渲染并打开并排图，再用 `deck run adopt --note` 写一行实际对照结论并采用。业务关系有歧义先问内容，主结构重排先改蓝图再重建。
+2. **需要新蓝图时：** `deck run result` 交回并比对，按需 `deck run adopt --expected-file <已看过的候选文件名>`；取消后或依据已变的结果只保存。
+3. **逐页还原：** 按 [native-reconstruction.md](references/native-reconstruction.md) 与 [native-plan.md](references/native-plan.md) 准备 `deck run start native`，按需 `deck icon search` / `deck run crop` / `deck run validate`，用 `deck run result` 渲染并打开并排图，再用 `deck run adopt --expected-file <已看过的候选文件名> --note` 写一行实际对照结论并采用。业务关系有歧义先问内容，主结构重排先改蓝图再重建。
 4. **构建交付：** 交付前先按 [出稿审稿六项](references/method-review.md#出稿审稿六项) 通读最终页并记下 `content_review`，再 `deck build` 与 `deck export pptx` 并检查实际成品。
 
 `soffice` 不可用时停下并报告 `deck doctor` 结果，不手写 PPTX。

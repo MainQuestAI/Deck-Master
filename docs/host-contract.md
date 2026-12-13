@@ -25,7 +25,7 @@ Deck Master does not embed an LLM, ImageGen provider, or agent loop. Any externa
    - Start a tracked run: `deck --project <DIR> run start <kind> --pages <p1,p2> [--max-calls N]`
    - Before any paid external call (e.g., ImageGen), register spend via `deck --project <DIR> run call <run_id> <page_id>` (rejects stale basis or exhausted `max_calls`).
    - Submit candidate artifact: `deck --project <DIR> run result <run_id> <page_id> <file>`
-   - Adopt verified candidate: `deck --project <DIR> run adopt <run_id> <page_id>` (for `native`, `--note "<specific visual comparison>"` is mandatory).
+   - Adopt verified candidate: `deck --project <DIR> run adopt <run_id> <page_id> --expected-file <file>`. Use the `file` returned with the preview, or `result_file` from `run show` when resuming. On conflict, inspect the replacement before adopting. For `native`, `--note "<specific visual comparison>"` is mandatory.
    - Native helper commands: `deck icon search "<query>" [--limit N]`, `deck --project <DIR> run crop <run_id> <page_id> --bbox x,y,w,h --name <name>`, `deck --project <DIR> run validate <run_id> <page_id> <plan.json>`.
 5. **Build & export**:
    - `deck --project <DIR> build` (runs readback checks and records findings)
