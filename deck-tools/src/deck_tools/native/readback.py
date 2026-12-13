@@ -11,11 +11,7 @@ from PIL import Image
 
 from ..atoms import column_cell_ids, visible_atoms
 from ..jobs import projection
-from ..readback_core import (
-    check_notes_and_count,
-    missing_visible_atoms,
-    slide_text_objects,
-)
+from ..readback_core import DRAWING_NS, check_notes_and_count, normalize_text
 from .plan import read_json
 
 _ANALYSIS_WIDTH = 320
@@ -80,15 +76,63 @@ def _source_has_foreground_object(
     return False
 
 
-def _omitted_column_label_ids(page):
+def _omitted_column_label_ids(page, plan=None):
     """Column labels the plan lists as not drawn. Other omitted ids stay required."""
-    plan = read_json(page["plan"])
+    if plan is None:
+        plan = read_json(page["plan"])
     labels = set(column_cell_ids(projection(page)))
     return {
         item["atom_id"]
         for item in plan.get("omitted") or []
         if isinstance(item, dict) and item.get("atom_id") in labels
     }
+
+
+def _native_text_locations(root, plan):
+    # Export strips shape names. Native generation emits one text box or table
+    # per matching op in order, including empty cells and repeated labels.
+    boxes = iter(root.xpath(".//p:sp[p:nvSpPr/p:cNvSpPr[@txBox='1']]", namespaces=DRAWING_NS))
+    tables = iter(root.iterfind(".//a:tbl", DRAWING_NS))
+    table_number = 0
+    for op in plan["ops"]:
+        if op["op"] == "text":
+            yield op["atom_id"], next(boxes, None), {}
+        elif op["op"] == "table":
+            table_number += 1
+            table = next(tables, None)
+            rows = iter(table.iterfind("a:tr", DRAWING_NS)) if table is not None else iter(())
+            for r, planned in enumerate(op["cells"]):
+                row = next(rows, None)
+                cells = iter(row.iterfind("a:tc", DRAWING_NS)) if row is not None else iter(())
+                for c, cell in enumerate(planned):
+                    yield cell["atom_id"], next(cells, None), {
+                        "table_id": str(table_number), "row": r, "column": c,
+                    }
+
+
+def _native_text_findings(root, page):
+    plan = read_json(page["plan"])
+    atoms = {a["atom_id"]: a["text"] for a in visible_atoms(projection(page)) if a["text"] is not None}
+    covered = _omitted_column_label_ids(page, plan)
+    for atom_id, node, location in _native_text_locations(root, plan):
+        covered.add(atom_id)
+        actual = "" if node is None else "\n".join(
+            "".join(t.text or "" for t in p.iterfind(".//a:t", DRAWING_NS))
+            for p in node.iterfind(".//a:p", DRAWING_NS)
+        )
+        expected = atoms.get(atom_id, "")
+        if normalize_text(actual) == normalize_text(expected):
+            continue
+        finding = {"page_id": page["id"], "atom_id": atom_id, "actual": actual}
+        if location:
+            yield {**finding, **location, "code": "table_cell_text_mismatch", "expected": expected}
+        elif expected:
+            yield {**finding, "code": "missing_visible_atom", "text": expected}
+        else:
+            yield {**finding, "code": "unverifiable_text_mapping"}
+    for atom_id, expected in atoms.items():
+        if atom_id not in covered and normalize_text(expected):
+            yield {"page_id": page["id"], "code": "missing_visible_atom", "atom_id": atom_id, "text": expected}
 
 
 def readback(pptx, pages, *, slide_indices=None):
@@ -106,19 +150,7 @@ def readback(pptx, pages, *, slide_indices=None):
         for index, (page, _actual) in enumerate(zip(pages, notes), 1):
             slide_index = slide_indices[index - 1] if slide_indices is not None else index
             root = etree.fromstring(archive.read(f"ppt/slides/slide{slide_index}.xml"))
-            atoms = visible_atoms(projection(page))
-            omitted = _omitted_column_label_ids(page)
-            if omitted:
-                atoms = [atom for atom in atoms if atom["atom_id"] not in omitted]
-            for atom in missing_visible_atoms(slide_text_objects(root), atoms):
-                findings.append(
-                    {
-                        "page_id": page["id"],
-                        "code": "missing_visible_atom",
-                        "atom_id": atom["atom_id"],
-                        "text": atom["text"],
-                    }
-                )
+            findings.extend(_native_text_findings(root, page))
     return {"status": "fail" if findings else "pass", "findings": findings}
 
 

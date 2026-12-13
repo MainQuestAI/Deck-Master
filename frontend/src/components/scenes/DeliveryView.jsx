@@ -75,6 +75,29 @@ function formatDeliveryWarning(item, getPage, getPageNumStr) {
   return item.code || '交付提示';
 }
 
+function ReadbackFindings({ result, loading }) {
+  const { getPage, getPageNumStr, openPage } = useDeckMaster();
+  if (!result || result.readback_available === false) return null;
+  const findings = result.findings?.findings || [];
+  const failed = result.findings?.status === 'fail';
+  const label = loading ? `上次读取构建 #${result.id} 的回读发现` : '默认构建的回读发现';
+  const pages = new Map((result.pages || []).map(page => [page.page_id, page.source_order]));
+  return <details key={result.id} open={failed} className={failed ? 's4-message' : undefined}>
+    <summary>{label}（{findings.length}）{failed && ' · 回读未通过，请核对文件后再交付'}</summary>
+    <ul>{findings.map((finding, index) => {
+      const id = finding.page_id;
+      const pageNumber = pages.get(id);
+      const location = pageNumber != null ? `构建时第 ${pageNumber} 页`
+        : id && getPage(id) ? `第 ${getPageNumStr(id)} 页` : id ? '历史页面' : '整稿';
+      return <li key={index}>
+        {id && getPage(id)
+          ? <button type="button" className="button tiny quiet" onClick={() => openPage(id)}>{location}</button>
+          : location} · {formatFinding(finding)}
+      </li>;
+    })}</ul>
+  </details>;
+}
+
 export default function DeliveryView() {
   const { workspace, stopRun, loadMoreRuns, busy, build, buildResult, buildLoading, buildError, defaultBuild, download, downloadStatus, downloadSnapshot, openDrawer, getPage, getPageNumStr, openPage, compareCandidate } = useDeckMaster();
   const runs = workspace.runs || [];
@@ -94,6 +117,7 @@ export default function DeliveryView() {
     <div className="view-head"><div><h1>任务与交付</h1><p>停止进行中的任务，构建并下载当前作品。</p></div><button className="button" onClick={() => openDrawer('history')}>版本历史与恢复</button></div>
     <section className="s4-panel"><h2>构建与下载</h2><div className="head-actions s4-actions"><button className="primary" onClick={build} disabled={busy.build}>{busy.build ? '正在构建…' : '构建 PPTX'}</button><button className="button" onClick={() => download('md')} disabled={busy['export-md']}>下载 Markdown</button><button className="button" onClick={() => download('pptx')} disabled={busy['export-pptx'] || !hasDownloadablePptx}>下载 PPTX</button></div>
       {!hasDownloadablePptx && <p className="muted delivery-disabled-hint">尚无可用 PPTX 构建；完成页面还原并点击「构建 PPTX」后即可下载。</p>}
+      <ReadbackFindings result={buildResult} loading={buildLoading} />
       <ArtifactStatus status={workspace.artifact_status} />
       {defaultBuild && <><p>默认构建 #{defaultBuild.id} · 来源版本 {defaultBuild.version_id}</p><ArtifactStatus status={defaultBuild} /></>}
       {buildError && <p role="alert">回读结果不可读取：{buildError}</p>}
@@ -128,9 +152,6 @@ export default function DeliveryView() {
           </li>;
         })}</ul>
       </div>}
-      {buildResult && buildResult.readback_available !== false && <details><summary>{buildLoading ? `上次读取构建 #${buildResult.id} 的回读发现` : '默认构建的回读发现'}（{buildResult.findings?.findings?.length ?? 0}）</summary><ul>{(buildResult.findings?.findings || []).map((finding, index) => <li key={index}>
-        {finding.page_id ? (getPage(finding.page_id) ? <button type="button" className="button tiny quiet" onClick={() => openPage(finding.page_id)}>{buildResult.pages?.find(page => page.page_id === finding.page_id) ? `构建时第 ${buildResult.pages.find(page => page.page_id === finding.page_id).source_order} 页` : `第 ${getPageNumStr(finding.page_id)} 页`}</button> : (buildResult.pages?.find(page => page.page_id === finding.page_id) ? `构建时第 ${buildResult.pages.find(page => page.page_id === finding.page_id).source_order} 页` : '历史页面')) : '整稿'} · {formatFinding(finding)}
-      </li>)}</ul></details>}
     </section>
     <h2>制作任务</h2>
     {!runs.length && <p className="s4-empty">暂无制作任务。Host 开始制作后，进度将在这里显示。</p>}
