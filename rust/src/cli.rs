@@ -6,6 +6,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 const PUT_HELP: &str = r#"提交 brief、framing、style 或 pages[].content 会替换对应的完整单元。只改标题时，先用 get --pages 读取该页，保留其余正文再提交。
+brief.constraints 会出现在可读稿中，只写对整份作品持续有效的约束。“本轮只做一张样页”等临时限制按当次委托执行，不写入该字段。
 新增页时同时提交完整 order 和新增页。kind 可选 judgment、explanation、reference、teaching。判断页的每条证据只用 ref 写出处或用 gap 写待补项，分别列出。
 段落用 text 写正文。列表用 items 写各项，和 labels、callouts、footnotes 一样，每项都是带 text 的对象。
 
@@ -13,6 +14,7 @@ const PUT_HELP: &str = r#"提交 brief、framing、style 或 pages[].content 会
 {
   "brief": {
     "title": "排班试点", "audience": "运营负责人", "decision": "是否先试点",
+    "constraints": ["试点期间不增加门店总工时"],
     "concerns": ["等待时间"], "narrator": {"role": "门店经理", "tone": "简明"}
   },
   "framing": {
