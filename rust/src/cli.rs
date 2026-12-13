@@ -5,6 +5,59 @@ use serde::Serialize;
 use std::io::Write;
 use std::path::PathBuf;
 
+const PUT_HELP: &str = r#"提交 brief、framing、style 或 pages[].content 会替换对应的完整单元。只改标题时，先用 get --pages 读取该页，保留其余正文再提交。
+新增页时同时提交完整 order 和新增页。kind 可选 judgment、explanation、reference、teaching。判断页的每条证据只用 ref 写出处或用 gap 写待补项，分别列出。
+
+以下示例只适用于新建的空作品。把 JSON 保存为 patch.json，按 deck get 返回的版本执行 deck put --base <版本> patch.json。
+{
+  "brief": {
+    "title": "排班试点", "audience": "运营负责人", "decision": "是否先试点",
+    "concerns": ["等待时间"], "narrator": {"role": "门店经理", "tone": "简明"}
+  },
+  "framing": {
+    "thesis": "先试点再推广", "storyline": ["说明理由", "核对范围"],
+    "pillars": [{"title": "覆盖高峰", "points": ["优先安排午间班次"]}]
+  },
+  "order": ["p1", "p2"],
+  "pages": [
+    {
+      "id": "p1", "kind": "judgment", "purpose": "请求试点", "layout": "先结论后依据",
+      "content": {
+        "title": "建议先在午间试行错峰排班",
+        "body_blocks": [
+          {"type": "paragraph", "text": "午间排队最久。"},
+          {"type": "bullets", "items": [{"text": "先记录等待时间。"}]}
+        ],
+        "footnotes": [{"text": "待补：午间平均等待时间"}]
+      },
+      "argument": {
+        "reasons": ["午间排队集中"],
+        "evidence": [
+          {"text": "午间队列最长", "ref": "观察记录第 1 段"},
+          {"text": "现有记录缺少时长", "gap": "午间平均等待时间"}
+        ],
+        "reasoning": "在最拥挤时段比较调整前后的等待时间。", "rebuttal": "先试行一周，再评估是否推广。"
+      },
+      "notes": "先确认试点范围。", "refs": ["观察记录第 1 段"]
+    },
+    {
+      "id": "p2", "kind": "reference", "purpose": "查阅安排", "layout": "按时段查表",
+      "content": {
+        "title": "试点安排",
+        "body_blocks": [{
+          "type": "table",
+          "columns": [{"id": "time", "label": "时段"}, {"id": "owner", "label": "负责人"}],
+          "rows": [{"cells": [
+            {"column_id": "time", "display_text": "午间"},
+            {"column_id": "owner", "display_text": "店长"}
+          ]}]
+        }]
+      },
+      "notes": "店长负责核对记录。"
+    }
+  ]
+}"#;
+
 #[derive(Parser)]
 #[command(name = "deck", version, about = "创建、修改和导出方案作品")]
 struct Cli {
@@ -46,7 +99,8 @@ enum Commands {
     },
     #[command(
         about = "按基线保存改动（JSON）",
-        after_help = "提交 pages[].content 会替换整页正文。只改标题时，先用 get --pages 读取该页，保留其余正文再提交。"
+        after_long_help = PUT_HELP,
+        after_help = "提交 pages[].content 会替换整页正文。只改标题时，先用 get --pages 读取该页，保留其余正文再提交。新建页面和表格的 JSON 示例见 deck put --help。"
     )]
     Put {
         #[arg(long, help = "读取时的版本号")]
