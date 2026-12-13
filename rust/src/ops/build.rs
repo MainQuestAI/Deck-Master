@@ -3,7 +3,7 @@ use crate::model::{Artifact, Canvas, Deck, Page};
 use crate::ops::basis::{basis, current_basis_for, image_is_stale, is_complete_render_basis};
 use crate::ops::native::{NativePack, native_plan_path, plan_refs, with_shared_layout};
 use crate::ops::review::content_review_status;
-use crate::ops::run::{file_url, page_job};
+use crate::ops::run::{file_url, svg_page};
 use crate::store::{self, Store};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -41,7 +41,7 @@ struct BuildDigestInput<'a, P: Serialize> {
     pages: Vec<P>,
     canvas: &'a Canvas,
     fonts: &'a [String],
-    assets: BTreeMap<&'a str, &'a str>,
+    assets: BTreeMap<&'a str, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     theme: Option<&'a str>,
 }
@@ -87,11 +87,35 @@ pub(super) fn deck_build_mode(deck: &Deck) -> &'static str {
 fn build_digest(deck: &Deck) -> Result<String> {
     use sha2::{Digest, Sha256};
     let mode = deck_build_mode(deck);
-    let assets: BTreeMap<&str, &str> = deck
+    let svg_pages: Vec<_> = deck
+        .pages
+        .iter()
+        .filter(|page| page.svg.is_some() && page_build_mode(deck, page) == Some("svg"))
+        .map(|page| page.id.as_str())
+        .collect();
+    let assets = deck
         .style
         .assets
         .iter()
-        .map(|asset| (asset.id.as_str(), asset.file.as_str()))
+        .filter_map(|asset| {
+            // Keep the historical digest when the file is available to every SVG.
+            let id = asset.id.as_str();
+            if svg_pages.is_empty() || asset.pages.is_empty() {
+                return Some((id, json!(asset.file)));
+            }
+            let effective: Vec<_> = svg_pages
+                .iter()
+                .copied()
+                .filter(|page| asset.is_effective_for(page))
+                .collect();
+            if effective.is_empty() {
+                None
+            } else if effective.len() == svg_pages.len() {
+                Some((id, json!(asset.file)))
+            } else {
+                Some((id, json!({"file":asset.file,"pages":effective})))
+            }
+        })
         .collect();
     let encoded = match mode {
         "mixed" => {
@@ -248,7 +272,6 @@ pub fn build(project: &Path) -> Result<Value> {
     let temporary = tempfile::tempdir()?;
     let mut pages = Vec::new();
     let mut native_plans = Vec::new();
-    let mut svg_job_template = Value::Null;
     for (index, page) in snapshot.deck.pages.iter().enumerate() {
         match page_build_mode(&snapshot.deck, page) {
             Some("native") => {
@@ -267,9 +290,12 @@ pub fn build(project: &Path) -> Result<Value> {
             }
             Some("svg") => {
                 if let Some(svg) = &page.svg {
-                    let input = page_job(&store, &snapshot.deck, page, &store.file(&svg.file)?)?;
-                    pages.push(input["pages"][0].clone());
-                    svg_job_template = input;
+                    pages.push(svg_page(
+                        &store,
+                        &snapshot.deck,
+                        page,
+                        &store.file(&svg.file)?,
+                    )?);
                 }
             }
             _ => {}
@@ -291,20 +317,17 @@ pub fn build(project: &Path) -> Result<Value> {
         Some(file) => Some(store.file(file)?.canonicalize()?),
         None => None,
     };
+    let mut payload = json!({"pages": pages, "canvas": snapshot.deck.style.canvas});
+    if let Some(theme) = &theme_path {
+        payload["theme"] = json!(theme);
+    }
     let output = if mode == "native" {
-        let mut payload =
-            json!({"work": temporary.path(), "pages": pages, "canvas": snapshot.deck.style.canvas});
-        if let Some(theme) = &theme_path {
-            payload["theme"] = json!(theme);
-        }
+        payload["work"] = json!(temporary.path());
         crate::tools::invoke("assemble", &payload)?
     } else {
-        svg_job_template["pages"] = json!(pages);
-        svg_job_template["output"] = json!(temporary.path().join("build"));
-        if let Some(theme) = &theme_path {
-            svg_job_template["theme"] = json!(theme);
-        }
-        crate::tools::invoke("build", &svg_job_template)?
+        payload["fonts"] = json!(snapshot.deck.style.fonts);
+        payload["output"] = json!(temporary.path().join("build"));
+        crate::tools::invoke("build", &payload)?
     };
     let path = output["pptx"]
         .as_str()

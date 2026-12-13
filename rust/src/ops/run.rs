@@ -694,15 +694,26 @@ pub(super) fn closed_runs_page(
     Ok((hydrate_runs(connection, deck, rows)?, next))
 }
 
-pub(super) fn page_job(store: &Store, deck: &Deck, page: &Page, svg: &Path) -> Result<Value> {
+pub(super) fn svg_page(store: &Store, deck: &Deck, page: &Page, svg: &Path) -> Result<Value> {
     let mut assets = serde_json::Map::new();
-    for asset in &deck.style.assets {
+    for asset in deck
+        .style
+        .assets
+        .iter()
+        .filter(|asset| asset.is_effective_for(&page.id))
+    {
         assets.insert(
             asset.id.clone(),
             json!(store.file(&asset.file)?.canonicalize()?),
         );
     }
-    let mut job = json!({"pages":[{"id":page.id,"content":page.content,"notes":page.notes,"svg":svg.canonicalize()?}],"canvas":deck.style.canvas,"fonts":deck.style.fonts,"assets":assets});
+    Ok(
+        json!({"id":page.id,"content":page.content,"notes":page.notes,"svg":svg.canonicalize()?,"assets":assets}),
+    )
+}
+
+fn page_job(store: &Store, deck: &Deck, page: &Page, svg: &Path) -> Result<Value> {
+    let mut job = json!({"pages":[svg_page(store,deck,page,svg)?],"canvas":deck.style.canvas,"fonts":deck.style.fonts});
     if let Some(theme) = &deck.style.theme {
         job["theme"] = json!(store.file(theme)?.canonicalize()?);
     }

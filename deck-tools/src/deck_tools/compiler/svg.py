@@ -41,8 +41,12 @@ def image_elements(root: ET.Element, *, page_id: str, assets: dict[str, str]):
         href = image_href(element)
         if href not in assets:
             identity = element.get('id') or 'image'
-            raise SvgError(f'{page_id}/{identity}: image {href!r} is not an explicitly approved asset',
-                           page_id=page_id, element_id=identity, feature='image_href')
+            error = SvgError(f'{page_id}/{identity}: image {href!r} is not an explicitly approved asset',
+                             page_id=page_id, element_id=identity, feature='image_href')
+            error.diagnostic["message"] = (
+                f"页面 {page_id} 的 {identity} 引用的素材 {href!r} 不在本页范围内，请核对素材 ID 和适用页面。"
+            )
+            raise error
         identity = element.get('id') or 'image'
         try:
             from PIL import Image
