@@ -567,6 +567,52 @@ fn native_task_states_original_pixel_size_and_omits_it_when_unreadable() {
 }
 
 #[test]
+fn cli_adopt_can_bind_the_comparison_note_to_the_previewed_candidate() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, "合成作品".into()).unwrap();
+    edit(
+        path,
+        json!({"order":["p1"],"pages":[{"id":"p1","content":{"title":"Alpha"}}]}),
+    );
+    attach_originals(path, &["p1"]);
+    let run = cli(path, &["run", "start", "native", "--pages", "p1"]);
+    let id = run["runs"][0]["id"].as_i64().unwrap();
+    let run_id = id.to_string();
+    let candidate = || {
+        cli(path, &["run", "show", &run_id])["runs"][0]["pages"][0]["result_file"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    seed_native_candidate(path, id, "p1", [40, 30, 500, 48], [24, 24, 10, 36]);
+    let first = candidate();
+    let before = cli(path, &["get"]);
+    seed_native_candidate(path, id, "p1", [80, 30, 500, 48], [24, 24, 10, 36]);
+    let second = candidate();
+    let adopt = |file: &str, note: &str| {
+        command(
+            path,
+            &[
+                "run",
+                "adopt",
+                &run_id,
+                "p1",
+                "--expected-file",
+                file,
+                "--note",
+                note,
+            ],
+        )
+    };
+    assert_eq!(adopt(&first, "标题靠近左侧色条").status.code(), Some(5));
+    assert_eq!(cli(path, &["get"])["version"], before["version"]);
+    assert_eq!(candidate(), second);
+    assert!(adopt(&second, "标题向右留出间距").status.success());
+    assert!(cli(path, &["get"])["deck"]["pages"][0]["native"].is_object());
+}
+
+#[test]
 fn boilerplate_note_warns_without_blocking_adopt_and_blank_note_still_exits_2() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path();

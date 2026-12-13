@@ -267,6 +267,11 @@ enum RunCommand {
         page: String,
         #[arg(
             long,
+            help = "已看过的候选文件名（run result 的 file）；候选更新后请重新比对"
+        )]
+        expected_file: Option<String>,
+        #[arg(
+            long,
             help = "native 必填：本页对照结论。只剩确认用语时仍采用，并提示 note_unspecific"
         )]
         note: Option<String>,
@@ -486,9 +491,18 @@ fn dispatch(cli: Cli, project_explicit: bool) -> Result<()> {
             }
             RunCommand::Cancel { run } => ops::run_cancel(&cli.project, run)?,
             RunCommand::Show { run } => ops::run_show(&cli.project, run)?,
-            RunCommand::Adopt { run, page, note } => {
-                ops::run_adopt_with_note(&cli.project, run, &page, note.as_deref())?
-            }
+            RunCommand::Adopt {
+                run,
+                page,
+                expected_file,
+                note,
+            } => ops::run_adopt_with_options(
+                &cli.project,
+                run,
+                &page,
+                expected_file.as_deref(),
+                note.as_deref(),
+            )?,
             RunCommand::Crop {
                 run,
                 page,
