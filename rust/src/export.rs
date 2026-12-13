@@ -103,7 +103,7 @@ fn cell(text: &str) -> String {
     text.replace('|', "\\|").replace('\n', "<br>")
 }
 
-pub(crate) fn page_content(output: &mut String, content: &Content) {
+pub(crate) fn page_content(output: &mut String, content: &Content, group_headings: bool) {
     if !content.subtitle.is_empty() {
         output.push_str(&format!("{}\n\n", content.subtitle));
     }
@@ -160,8 +160,14 @@ pub(crate) fn page_content(output: &mut String, content: &Content) {
         ("脚注", &content.footnotes),
     ] {
         if !items.is_empty() {
-            output.push_str(&format!("**{label}**\n\n"));
+            // Editorial headings in the image text were being painted onto slides.
+            if group_headings {
+                output.push_str(&format!("**{label}**\n\n"));
+            }
             bullets(output, items, 0);
+            if !group_headings {
+                output.push('\n');
+            }
         }
     }
 }
@@ -220,7 +226,7 @@ pub fn markdown(deck: &Deck) -> String {
         if !page.layout.is_empty() {
             output.push_str(&format!("**布局**：{}\n\n", page.layout));
         }
-        page_content(&mut output, &page.content);
+        page_content(&mut output, &page.content, true);
         if let Some(argument) = &page.argument {
             write_argument(&mut output, argument);
         }
