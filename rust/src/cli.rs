@@ -19,6 +19,7 @@ brief.constraints 会出现在可读稿中，只写对整份作品持续有效�
   },
   "framing": {
     "thesis": "先试点再推广", "storyline": ["说明理由", "核对范围"],
+    "facts": ["午间排队最长（观察记录第 1 段）"],
     "pillars": [{"title": "覆盖高峰", "points": ["优先安排午间班次"]}]
   },
   "order": ["p1", "p2"],
