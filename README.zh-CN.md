@@ -83,7 +83,7 @@ export PATH="$PWD/.dev-prefix/bin:$PATH"
 1. 在本仓库目录运行 `bash scripts/install.sh` 安装，详见[安装](#安装)和[安装指南](docs/getting-started.md#install-from-source)。确保 `deck` 已在 PATH 中。
 2. 在本仓库目录打开 Codex，输入：
 
-   > 用 examples/first-run/zh/material.md 按 examples/first-run/zh/brief.md 写一份 6 页方案和逐页讲稿，保存到 ./first-deck。本轮只交付可读稿，不生图，不构建 PPTX。
+   > 请用 Deck Master 在 ./first-deck 新建可继续编辑的项目。按 examples/first-run/zh/brief.md 的要求，用 examples/first-run/zh/material.md 写 6 页方案和逐页讲稿。先交付能用 deck serve ./first-deck 打开的可读稿，本轮不生图、不构建 PPTX。
 
    [样例](examples/first-run/README.md)使用合成材料。
 3. 运行 `deck serve ./first-deck` 查看草稿。打开终端打印的 `127.0.0.1` 地址。

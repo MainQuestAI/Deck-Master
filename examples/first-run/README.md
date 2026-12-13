@@ -4,7 +4,7 @@ This self-contained sample proposes an inventory pilot for the fictional Cloudsp
 
 After [installation](../../README.md#install), open Codex at the repository root and type:
 
-> Use examples/first-run/en/material.md and examples/first-run/en/brief.md to write a six-page proposal with speaker notes for each page. Save the project in ./first-deck. Stop at the readable draft without generating images or building a PPTX.
+> Create an editable Deck Master project in ./first-deck. Use examples/first-run/en/material.md and follow examples/first-run/en/brief.md to write a six-page proposal with speaker notes for each page. I want to open the draft with deck serve ./first-deck. Stop before generating images or building a PPTX.
 
 Run `deck serve ./first-deck` and open the local URL printed in the terminal to read the draft.
 
@@ -14,6 +14,6 @@ Run `deck serve ./first-deck` and open the local URL printed in the terminal to 
 
 [安装](../../README.zh-CN.md#安装)后，在仓库根目录打开 Codex，输入：
 
-> 用 examples/first-run/zh/material.md 按 examples/first-run/zh/brief.md 写一份 6 页方案和逐页讲稿，保存到 ./first-deck。本轮只交付可读稿，不生图，不构建 PPTX。
+> 请用 Deck Master 在 ./first-deck 新建可继续编辑的项目。按 examples/first-run/zh/brief.md 的要求，用 examples/first-run/zh/material.md 写 6 页方案和逐页讲稿。先交付能用 deck serve ./first-deck 打开的可读稿，本轮不生图、不构建 PPTX。
 
 运行 `deck serve ./first-deck`，打开终端打印的本机地址查看草稿。
