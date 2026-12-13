@@ -49,7 +49,8 @@ pub fn put_patch(mut value: Value, unwrap_deck: bool) -> Result<Patch> {
         }
         value = deck;
     }
-    Ok(serde_json::from_value(value)?)
+    serde_path_to_error::deserialize(value)
+        .map_err(|error| Error::Input(format!("请检查稿件格式，{error}")))
 }
 
 pub fn put(project: &Path, version: i64, mut patch: Patch) -> Result<Snapshot> {

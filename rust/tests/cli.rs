@@ -43,6 +43,49 @@ fn put_help_example_saves_a_new_project_and_can_start_production() {
     assert_eq!(started["runs"][0]["pages"].as_array().unwrap().len(), 2);
 }
 
+#[test]
+fn put_locates_the_invalid_block_in_a_multi_page_patch() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    let created = output_json(command(path, &["new"]));
+    let file = path.join("patch.json");
+    let patch = json!({
+        "order": ["p1", "p2"],
+        "pages": [
+            {"id": "p1", "kind": "judgment", "content": {"title": "试行错峰排班"}},
+            {"id": "p2", "kind": "explanation", "content": {"body_blocks": [
+                {"type": "paragraph", "text": "午间排队最久。"},
+                {"type": "bullets", "text": "记录等待时间。"}
+            ]}}
+        ]
+    });
+    std::fs::write(&file, patch.to_string()).unwrap();
+    let output = command(
+        path,
+        &[
+            "--error-format",
+            "json",
+            "put",
+            "--base",
+            &created["version"].to_string(),
+            file.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(output.status.code(), Some(2));
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["code"], "input");
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.contains("pages[1].content.body_blocks[1]"),
+        "{message}"
+    );
+    assert!(message.contains("text") && message.contains("items"));
+    assert_eq!(
+        output_json(command(path, &["get"]))["version"],
+        created["version"]
+    );
+}
+
 fn put_frame(path: &Path, base: &str, title: &str) {
     let file = path.join(format!("frame-{base}.json"));
     std::fs::write(
