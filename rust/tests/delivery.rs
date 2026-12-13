@@ -1428,6 +1428,37 @@ fn image_tasks_inline_shared_rules_without_competing_defaults_or_rewriting_autho
 }
 
 #[test]
+fn image_keeps_author_headings_without_adding_markdown_group_titles() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    setup(path);
+    edit(
+        path,
+        json!({"pages":[{"id":"p1","content":{
+            "title":"分派规则",
+            "body_blocks":[{"type":"bullets","heading":"标签","items":[{"text":"工单状态"}]}],
+            "labels":[{"text":"待办","children":[{"text":"待调度"}]}],
+            "callouts":[{"text":"当天复核"}],
+            "footnotes":[{"text":"以值班记录为准"}]
+        }}]}),
+    );
+    let task = guarded_run(path, "image", &["p1".into()], None).unwrap();
+    let work = Path::new(task["runs"][0]["pages"][0]["work"].as_str().unwrap());
+    let prompt = std::fs::read_to_string(work.join("task.md")).unwrap();
+    let visible = prompt.split_once("## 可见文字").unwrap().1;
+    let (markdown, _) = ops::export_markdown(path).unwrap();
+    for text in ["工单状态", "待办", "待调度", "当天复核", "以值班记录为准"] {
+        assert_eq!(visible.matches(text).count(), 1, "{text}");
+        assert!(markdown.contains(text));
+    }
+    for (title, authored) in [("标签", 1), ("补充", 0), ("脚注", 0)] {
+        let heading = format!("**{title}**");
+        assert_eq!(visible.matches(&heading).count(), authored, "{title}");
+        assert_eq!(markdown.matches(&heading).count(), authored + 1, "{title}");
+    }
+}
+
+#[test]
 fn draft_gap_marks_stay_on_the_page_and_the_todo_field_stays_off_the_prompt() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path();

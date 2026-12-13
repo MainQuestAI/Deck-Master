@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 const IMAGE_GUIDANCE: &str = "让读者从主视觉看出上述信息关系。正文块的分组用于组织内容，版式由阅读任务决定。比较和查阅可用表格，流程用明确的方向和分支，分工可用分区或泳道。
-逐字呈现可见文字，保留事实、数字、单位和限定。正文区的 Markdown 标记和“标签”“补充”“脚注”分组名用于说明结构。页面只显示实际文字。
+逐字呈现可见文字，保留事实、数字、单位和限定。Markdown 标记只表示层次。短名贴在对应节点，说明靠近相关对象，出处放在页脚。图中已有的文字不要另排成清单。
 正文里已有的「待补：…」逐字画上，不删改、不挪到页脚、不在画面上再写一次，也不新写正文里没有的「待补」。不编造数字、日期或客户数据，不画示意数据。
 让主要文字、连线和业务对象可以分开重建。照片、标志和复杂插画可放在边界清晰的区域。
 不要为了方便转 SVG 先画成扁平色块；不要把整页当成最后必须压成零张图，pictures=0 不是目标，也不是失败。";
@@ -64,7 +64,7 @@ fn image_prompt(deck: &Deck, page: &Page, context: &str) -> String {
     }
 
     let _ = write!(prompt, "\n## 可见文字\n\n# {}\n\n", page.content.title);
-    crate::export::page_content(&mut prompt, &page.content);
+    crate::export::page_content(&mut prompt, &page.content, false);
     prompt
 }
 
