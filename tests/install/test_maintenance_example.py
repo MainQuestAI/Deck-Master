@@ -11,7 +11,9 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.parametrize("case", ["obsolete", "current", "outside", "symlink", "busy", "missing-tool", "inspection-error"])
+@pytest.mark.parametrize("case", [
+    "obsolete", "idle-host", "current", "outside", "symlink", "busy", "missing-tool", "inspection-error",
+])
 def test_manual_cleanup_preserves_current_and_running_installations(tmp_path: Path, case: str) -> None:
     documentation = (Path(__file__).resolve().parents[2] / "docs/getting-started.md").read_text()
     section = documentation.split("## Remove one confirmed historical installation", 1)[1]
@@ -31,6 +33,7 @@ def test_manual_cleanup_preserves_current_and_running_installations(tmp_path: Pa
     (old / "author-link").symlink_to(outside)
     env = os.environ.copy()
     name = old.name
+    should_remove = case == "obsolete"
     if case == "current":
         name = current.name
     elif case == "outside":
@@ -38,16 +41,23 @@ def test_manual_cleanup_preserves_current_and_running_installations(tmp_path: Pa
     elif case == "symlink":
         name = "linked"
         (root / name).symlink_to(outside)
-    elif case in ("missing-tool", "inspection-error"):
+    elif case in ("obsolete", "missing-tool", "inspection-error"):
         tools = tmp_path / "tools"
         tools.mkdir()
-        env["PATH"] = str(tools)
-        if case == "inspection-error":
+        env["PATH"] = str(tools) if case == "missing-tool" else os.pathsep.join((str(tools), env["PATH"]))
+        if case != "missing-tool":
+            # Both a clean negative lookup and a partial inspection can exit 1.
             lsof = tools / "lsof"
-            lsof.write_text("#!/bin/sh\necho 'inspection failed' >&2\nexit 1\n")
+            warning = "echo 'inspection failed' >&2\n" if case == "inspection-error" else ""
+            lsof.write_text(f"#!/bin/sh\n{warning}exit 1\n")
             lsof.chmod(0o755)
-    if case in ("obsolete", "busy"):
+    if case in ("idle-host", "busy"):
         assert shutil.which("lsof"), "Install lsof to verify the documented cleanup"
+    if case == "idle-host":
+        # An unrelated unreachable mount can make the real inspection incomplete.
+        probe = subprocess.run(["lsof", "-nP", "+D", str(old)], capture_output=True, check=False)
+        assert probe.returncode == 1 and not probe.stdout.strip()
+        should_remove = not probe.stderr.strip()
     process = None
     try:
         if case == "busy":
@@ -63,8 +73,8 @@ def test_manual_cleanup_preserves_current_and_running_installations(tmp_path: Pa
             assert process.stdout.readline() == b"ready\n"
         result = subprocess.run([sys.executable, "-c", code, str(prefix), name], env=env,
                                 text=True, capture_output=True, check=False)
-        assert (result.returncode == 0) == (case == "obsolete"), result.stderr
-        assert old.exists() == (case != "obsolete")
+        assert (result.returncode == 0) == should_remove, result.stderr
+        assert old.exists() == (not should_remove)
         assert current.is_dir()
         assert (prefix / "share/deck/current").resolve() == current
         assert (outside / "keep.txt").read_text() == "author content"
