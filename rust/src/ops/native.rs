@@ -365,12 +365,7 @@ pub(super) fn native_result(
     native_plan_path(store, &pack, &path)?;
     let image = source_image(page, id)?;
     input["source_image"] = json!(store.file(&image.file)?.canonicalize()?);
-    let work = store.root.canonicalize()?.join("work").join(id.to_string());
-    std::fs::create_dir_all(&work)?;
-    let directory = tempfile::Builder::new()
-        .prefix("native-")
-        .tempdir_in(work)?;
-    let mut job = json!({"page": input, "output": directory.path(), "canvas": deck.style.canvas});
+    let mut job = json!({"page": input, "output": temporary, "canvas": deck.style.canvas});
     if let Some(theme) = &deck.style.theme {
         job["theme"] = json!(store.file(theme)?.canonicalize()?);
     }
@@ -384,15 +379,25 @@ pub(super) fn native_result(
     let preview = output["render_png"]
         .as_str()
         .ok_or_else(|| Error::Tool("render 缺少预览路径".into()))?;
+    let comparison = output["side_by_side"]
+        .as_str()
+        .ok_or_else(|| Error::Tool("render 缺少并排图路径".into()))?;
     pack.render_png = store.add_file(&std::fs::read(preview)?, "png")?;
     let bytes = serde_json::to_vec(&pack)?;
-    // Keep successful comparisons independent, but discard a failed render's scratch files.
+    // Only the comparison needs a work path. The pack already owns the preview.
+    let work = store.root.canonicalize()?.join("work").join(id.to_string());
+    std::fs::create_dir_all(&work)?;
+    let directory = tempfile::Builder::new()
+        .prefix("native-")
+        .tempdir_in(work)?;
+    let saved = directory.path().join("side-by-side.png");
+    std::fs::copy(comparison, &saved)?;
     let _ = directory.keep();
     Ok((
         bytes,
         pack.render_png,
         output["findings"].clone(),
-        output["side_by_side"].clone(),
+        json!(saved),
     ))
 }
 
