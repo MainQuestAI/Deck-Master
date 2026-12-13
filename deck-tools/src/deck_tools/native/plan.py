@@ -402,8 +402,8 @@ def validate_plan(plan, page):
         atom = item.get("atom_id")
         if atom not in atoms or item.get("text") != atoms[atom]:
             raise ValueError(
-                f"{where} 的文字与 {atom} 不符，请从 atoms.json 选用对应条目的完整原文。"
-                "单独显示的短标签需要独立条目"
+                f"{where} 的文字与 {atom} 不符，请从 atoms.json 原样复制整条文字，包括空格和换行。"
+                "排版请调整宽度和对齐方式，单独显示的短标签需要独立条目"
             )
         covered.add(atom)
 

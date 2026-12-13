@@ -25,7 +25,7 @@
 
 ## Atom 绑定与省略规则
 
-- 文字与表格单元格必须逐项匹配当前 `atoms.json`，表格行列尺寸合计须等于 `bbox`。讲稿放 `page.notes`，不放 `plan.json`。
+- 文本框和表格单元格的 `text` 必须与当前 `atoms.json` 逐字一致，包括空格和换行。表格行列尺寸合计须等于 `bbox`。讲稿放 `page.notes`。
 - 空或只有空白的可选 atom 无需绘制；已有的空文字操作仍接受。
 - 同一 atom 默认只画一次。`repeat: true` 的适用范围见 [正文来自 content](native-reconstruction.md#正文来自-content)。
 - 原图未单独画出的表格列名，写入顶层 `omitted: [{atom_id, reason}]`（`reason` 非空，仅限表格列名，其他 atom 不可省略）。
