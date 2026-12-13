@@ -455,6 +455,57 @@ fn warning_codes(value: &Value) -> Vec<&str> {
         .collect()
 }
 
+fn attach_originals(path: &Path, pages: &[&str]) {
+    let file = path.join("source.png");
+    python(&[
+        "-c",
+        "from PIL import Image; import sys; Image.new('RGB',(800,450),'white').save(sys.argv[1]); print('{}')",
+        file.to_str().unwrap(),
+    ]);
+    let png = std::fs::read(file).unwrap();
+    for id in pages {
+        ops::page_image_upload(path, id, &png, "image/png").unwrap();
+    }
+}
+
+#[test]
+fn native_start_reports_only_missing_targets_without_reserving_a_run() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, String::new()).unwrap();
+    edit(
+        path,
+        json!({"order":["ready","missing_a","missing_b","unrelated"],"pages":[
+            {"id":"ready"},{"id":"missing_a"},{"id":"missing_b"},{"id":"unrelated"}
+        ]}),
+    );
+    allow_runs(path);
+    attach_originals(path, &["ready"]);
+    let error = command(
+        path,
+        &[
+            "run",
+            "start",
+            "native",
+            "--pages",
+            "ready,missing_a,missing_b",
+        ],
+    );
+    assert_eq!(error.status.code(), Some(2));
+    let message = String::from_utf8(error.stderr).unwrap();
+    assert!(message.contains("missing_a") && message.contains("missing_b"));
+    assert!(!message.contains("unrelated") && !message.contains("ready"));
+    assert!(
+        cli(path, &["run", "show"])["runs"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let started = cli(path, &["run", "start", "native", "--pages", "ready"]);
+    assert_eq!(started["runs"][0]["pages"].as_array().unwrap().len(), 1);
+    assert_eq!(started["runs"][0]["pages"][0]["page_id"], "ready");
+}
+
 #[test]
 fn native_task_states_original_pixel_size_and_omits_it_when_unreadable() {
     let temp = tempfile::tempdir().unwrap();
@@ -524,6 +575,7 @@ fn boilerplate_note_warns_without_blocking_adopt_and_blank_note_still_exits_2() 
         path,
         json!({"order":["p1"],"pages":[{"id":"p1","content":{"title":"Alpha"}}]}),
     );
+    attach_originals(path, &["p1"]);
     let run = cli(path, &["run", "start", "native", "--pages", "p1"]);
     let run_id = run["runs"][0]["id"].as_i64().unwrap();
     let run_text = run_id.to_string();
@@ -571,6 +623,7 @@ fn adopt_reports_shared_layout_for_three_result_pages_in_this_run() {
             {"id":"p3","content":{"title":"Gamma"}}
         ]}),
     );
+    attach_originals(path, &["p1", "p2", "p3"]);
     let run = cli(path, &["run", "start", "native", "--pages", "p1,p2,p3"]);
     let run_id = run["runs"][0]["id"].as_i64().unwrap();
     for page in ["p1", "p2", "p3"] {

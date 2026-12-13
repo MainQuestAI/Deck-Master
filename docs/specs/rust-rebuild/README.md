@@ -74,6 +74,7 @@ Rust 仅通过子进程数组参数调用 `deck_tools`，不嵌入 Python。方�
 ### 4.2 Run、Native 还原与图标/裁图
 
 - 每类 `kind` 同时最多一个 `open` run。`run start` 仅强校验本次目标页字段（页面存在、`content.title`/`purpose`/`layout` 非空、`kind` 合法，判断页至少一条带非空白 `ref` 或 `gap` 且互斥的证据），报错返回空字段骨架不填假值；缺失 `brief`/`framing` 决策框架项不阻断，转为顶层 `warnings`。
+- `run start native` 只要求目标页已有采用的原图。缺图时列出这些页，不创建任务。旧任务的启动快照缺原图时，补图后须重新启动还原。
 - `run call` 仅用于 `image`：写事务内核对 run 为 `open`、未超 `max_calls`（默认页数×2）、目标页当前 `basis` 未变，已处于 `started`（结果未知）需 `--retry`。
 - `run start` 在同一事务保存启动版本 `start_version_id`，原图起点和 native 正文/裁图/校验依据从该历史版本读取，不依赖可删除的 `work/` 文件。旧 run 起始版本为 `NULL` 时，生图保留候选、native 回退当前页校验。
 - `run result` 交回结果：首次 `image` 在 `open`、依据未变且原图仍与启动版本一致时自动采用；重交、取消后或依据已变均保存为 `unadopted` 候选。`native` 始终保存为 `unadopted` 候选并返回 `render_png` 与并排图；`run adopt` 对 `native` 要求非空白 `--note`（纯确认语返回 `note_unspecific` 提示）。
