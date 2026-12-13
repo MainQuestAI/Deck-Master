@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useDeckMaster } from '../../context/DeckMasterContext';
 
 export function selectVisualBasis({ workspace, pageId = null }) {
@@ -60,6 +60,7 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
     consumeHandoffRequest,
   } = useDeckMaster();
   const scope = pageId ? `page:${pageId}` : 'deck';
+  const intentSelect = useRef(null);
   const basis = selectVisualBasis({ workspace, pageId });
   const intents = [{ id: 'fill_content', label: '补齐内容/论证' }];
   if (pageId || workspace.deck.pages.length) {
@@ -83,12 +84,14 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
   useEffect(() => {
     if (!handoffRequest) return;
     if ((handoffRequest.pageId || null) !== (pageId || null)) return;
-    updateHandoffDraft(scope, {
-      open: true,
-      intent: handoffRequest.intent || 'fill_content',
-    });
+    const intent = handoffRequest.intent || 'fill_content';
+    if (!state.open || state.intent !== intent) {
+      updateHandoffDraft(scope, { open: true, intent });
+      return;
+    }
+    intentSelect.current?.focus();
     consumeHandoffRequest(handoffRequest.nonce);
-  }, [handoffRequest, pageId, scope, updateHandoffDraft, consumeHandoffRequest]);
+  }, [handoffRequest, pageId, scope, state.open, state.intent, updateHandoffDraft, consumeHandoffRequest]);
 
   const saving = !!busy[`handoff-add-${scope}`];
   const currentIntent = intents.find(item => item.id === state.intent) || intents[0];
@@ -200,6 +203,7 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
         <label className="form-group s4-field">
           <span>交接意图</span>
           <select
+            ref={intentSelect}
             value={currentIntent.id}
             disabled={saving}
             onChange={event => updateHandoffDraft(scope, { intent: event.target.value })}

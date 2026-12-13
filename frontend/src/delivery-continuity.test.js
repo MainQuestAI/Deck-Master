@@ -118,6 +118,7 @@ test('empty delivery keeps prior downloads and sends the first page with an orig
   assert.equal(button('下载 Markdown').disabled, false);
   await act(async () => { button('制作第 02 页可编辑页').click(); });
   assert.equal(document.querySelector('#host-handoff select').value, 'rebuild_editable');
+  assert.equal(document.activeElement, document.querySelector('#host-handoff select'));
 });
 
 test('safeExportFilename sanitizes unsafe title characters and falls back cleanly', () => {
