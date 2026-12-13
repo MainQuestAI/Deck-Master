@@ -67,6 +67,7 @@ Rust 仅通过子进程数组参数调用 `deck_tools`，不嵌入 Python。方�
 ### 4.1 保存、恢复与材料
 
 - `put --base N` 按单元三方合并：`brief`、`framing`、`style`、`order`、每页作者字段；材料与产物字段不参与覆盖。`content` 保留原文不剥空格，自动补齐/去重块与表格 ID；`evidence` 同条不得同时含非空白 `ref` 和 `gap`。无实质变化返回原版本号。CLI 冲突退出 `5`，`--error-format json` 在 `details.conflicts` 返回 `[{unit, current}]`；HTTP `PUT /api/deck?base=N` 保存冲突返回 `409`，在顶层返回 `{base, submitted, conflicts:[{unit, current}]}` 及统一错误字段（§5.1）。
+- `pages[].content` 整体替换。新建或修改表格时，单元格按 `column_id` 对应列，省略时按位置补齐。列 ID 重复时可按相同位置消歧。无法对应唯一列或同一行重复指向同一列时拒绝保存，允许稀疏行和乱序引用。未改动的历史表格不触发此检查。
 - `restore N` 将历史版本复制为新版本，不删文件也不回滚 run/build。
 - `material add` 保存不可变原件副本后解析，缺工具记 `needs_tool`（退出 3）；`material text` 返回抽取文本 `path` 与原件 `original_path`。`deck import <out> <new>` 只读导入已有 `legacy-export.v1` 档案。
 
