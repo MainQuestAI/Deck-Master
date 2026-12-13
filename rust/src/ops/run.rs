@@ -310,6 +310,20 @@ pub fn run_start(
                 &evidence_example(&targets)?,
             )));
         }
+        if parsed_kind == RunKind::Native {
+            // A later upload cannot change the snapshot used by this run.
+            let missing: Vec<_> = targets
+                .iter()
+                .filter(|page| page.image.is_none())
+                .map(|page| page.id.as_str())
+                .collect();
+            if !missing.is_empty() {
+                return Err(Error::Input(format!(
+                    "页面 {} 缺少已采用的原图。请先上传或生成并采用原图，或仅选择已有原图的页面还原。",
+                    missing.join("、")
+                )));
+            }
+        }
         let staging = tempfile::Builder::new()
             .prefix(".stage-")
             .tempdir_in(&work_root)?;

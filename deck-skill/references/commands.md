@@ -50,7 +50,7 @@ deck --project "$DECK_PROJECT" run call <run> p1 [--retry]
 deck --project "$DECK_PROJECT" run result <run> p1 <图片文件>
 deck --project "$DECK_PROJECT" run adopt <run> p1
 
-# 2. native 逐页还原（新作品默认路径；plan v1 规范见 native-plan.md）
+# 2. native 逐页还原，仅选择已采用原图的页面（plan v1 见 native-plan.md）
 deck --project "$DECK_PROJECT" run start native --pages p1,p2
 deck icon search <关键词> --limit 12
 deck --project "$DECK_PROJECT" run crop <run> p1 --bbox x,y,w,h --name <名称>
