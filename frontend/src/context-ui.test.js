@@ -716,8 +716,22 @@ test('Host handoff displays current visual basis matching style, theme, scoped a
   assert.equal(p1Basis.textContent.includes('p2-diagram'), false);
   assert.ok(p1Basis.textContent.includes('本页原图制作依据已变'));
 
+  // The same original is a redraw reference only when requesting another image.
+  const intent = p1Handoff.querySelector('select');
+  const selectIntent = value => act(async () => {
+    intent.value = value;
+    intent.dispatchEvent(new window.Event('change', { bubbles: true }));
+  });
+  const current = attachments();
+  await selectIntent('redraw_image');
+  const redraw = attachments();
+  await selectIntent('rebuild_editable');
+  assert.deepEqual(attachments(), current);
+  assert.equal(redraw[0], current[0]);
+  assert.notEqual(redraw[1], current[1]);
+
   // Removing the global asset leaves the original as the sole attachment.
-  const original = attachments()[1];
+  const original = current[1];
   payload.deck.style.assets.shift();
   payload.version++;
   await poll(t);

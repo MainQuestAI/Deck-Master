@@ -182,7 +182,7 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
                     {asset.id}（{formatAssetScope(asset)}）{asset.source ? ` · ${asset.source}` : ''}
                   </li>
                 ))}
-                {includeOriginal && <li>上一版原图（重绘参考）</li>}
+                {includeOriginal && <li>{currentIntent.id === 'redraw_image' ? '上一版原图（重绘参考）' : '本页已采用的原图'}</li>}
               </ul>
             ) : (
               <span className="muted">{pageId ? '无随附素材（无参考图）' : '尚未登记外部素材'}</span>
