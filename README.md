@@ -109,9 +109,9 @@ Development in a worktree (do not reuse another checkout's venv):
 uv venv --python 3.12 --seed .venv
 .venv/bin/python -m pip install -e "./deck-tools[dev]"
 export DECK_TOOLS_PYTHON="$PWD/.venv/bin/python"
+(cd frontend && npm ci && npm test && npm run build)
 cargo install --path rust --root "$PWD/.dev-prefix"
 export PATH="$PWD/.dev-prefix/bin:$PATH"
-(cd frontend && npm ci && npm test && npm run build)
 (cd rust && cargo test)
 ```
 
@@ -131,10 +131,12 @@ archive into a new directory. The archive is read without modification.
    and the [install guide](docs/getting-started.md#install-from-source). Ensure `deck` is on `PATH`.
 2. Open Codex in this checkout and type:
 
-   > Make a 6-page deck from examples/first-run/en/material.md following examples/first-run/en/brief.md, in ./first-deck.
+   > Use examples/first-run/en/material.md and examples/first-run/en/brief.md to write a six-page proposal with speaker notes for each page. Save the project in ./first-deck. Stop at the readable draft without generating images or building a PPTX.
 
-   The [sample](examples/first-run/README.md) is fully synthetic. The four Skills run the commands.
-3. View the draft with `deck serve ./first-deck`. It binds `127.0.0.1` and prints the URL to open.
+   The [sample](examples/first-run/README.md) uses synthetic materials.
+3. View the draft with `deck serve ./first-deck`. Open the local `127.0.0.1` URL printed in the terminal.
+
+After reading the draft and notes, open one page, choose the Host handoff, and paste the instruction into Codex to create a sample image. Adopt the image before requesting an editable reconstruction.
 
 `deck-master`, `deck-content`, `deck-design`, and `deck-review` share
 `references/` and `assets/` and call `deck`. Further commands are in

@@ -66,9 +66,9 @@ Deck Master 服务于需要讲清商业方案的人：解决方案架构师、�
 uv venv --python 3.12 --seed .venv
 .venv/bin/python -m pip install -e "./deck-tools[dev]"
 export DECK_TOOLS_PYTHON="$PWD/.venv/bin/python"
+(cd frontend && npm ci && npm test && npm run build)
 cargo install --path rust --root "$PWD/.dev-prefix"
 export PATH="$PWD/.dev-prefix/bin:$PATH"
-(cd frontend && npm ci && npm test && npm run build)
 (cd rust && cargo test)
 ```
 
@@ -83,10 +83,12 @@ export PATH="$PWD/.dev-prefix/bin:$PATH"
 1. 在本仓库目录运行 `bash scripts/install.sh` 安装，详见[安装](#安装)和[安装指南](docs/getting-started.md#install-from-source)。确保 `deck` 已在 PATH 中。
 2. 在本仓库目录打开 Codex，输入：
 
-   > 用 examples/first-run/zh/material.md 按 examples/first-run/zh/brief.md 做一份 6 页方案，放在 ./first-deck。
+   > 用 examples/first-run/zh/material.md 按 examples/first-run/zh/brief.md 写一份 6 页方案和逐页讲稿，保存到 ./first-deck。本轮只交付可读稿，不生图，不构建 PPTX。
 
-   [样例](examples/first-run/README.md)完全由合成材料构成。四个 Skill 会处理所需命令。
-3. 运行 `deck serve ./first-deck` 查看草稿。服务绑定 `127.0.0.1`，并打印可打开的 URL。
+   [样例](examples/first-run/README.md)使用合成材料。
+3. 运行 `deck serve ./first-deck` 查看草稿。打开终端打印的 `127.0.0.1` 地址。
+
+看完正文和讲稿后，可以在单页工作区选择「交给 Host」，复制指令到 Codex 制作一页原图。采用原图后，再按图制作可编辑页。
 
 `deck-master`、`deck-content`、`deck-design`、`deck-review` 共用同一份
 `references/` 和 `assets/`，都调用 `deck`。其余命令见
