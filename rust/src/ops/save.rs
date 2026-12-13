@@ -168,12 +168,18 @@ pub fn put(project: &Path, version: i64, mut patch: Patch) -> Result<Snapshot> {
             id: change.id.clone(),
             ..Page::default()
         });
-        let base_ids = before
-            .map(|page| page.content.collect_ids())
-            .transpose()?
-            .unwrap_or_default();
         change.apply(&mut submitted);
-        submitted.content.normalize_ids_with_reserved(&base_ids)?;
+        if change.content.is_some() && submitted_order.contains(&change.id) {
+            let previous = before.map(|page| &page.content);
+            submitted
+                .content
+                .validate_table_edits(&change.id, previous)?;
+            let base_ids = previous
+                .map(|content| content.collect_ids())
+                .transpose()?
+                .unwrap_or_default();
+            submitted.content.normalize_ids_with_reserved(&base_ids)?;
+        }
         if let Some(now) = pages.get_mut(&change.id) {
             let b = before.map(Page::author);
             let mut c = Some(now.author());

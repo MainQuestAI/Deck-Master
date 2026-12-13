@@ -44,7 +44,10 @@ enum Commands {
         #[arg(long, value_delimiter = ',', help = "只取指定页；省略时取全稿")]
         pages: Option<Vec<String>>,
     },
-    #[command(about = "按基线保存改动（JSON）")]
+    #[command(
+        about = "按基线保存改动（JSON）",
+        after_help = "提交 pages[].content 会替换整页正文。只改标题时，先用 get --pages 读取该页，保留其余正文再提交。"
+    )]
     Put {
         #[arg(long, help = "读取时的版本号")]
         base: i64,

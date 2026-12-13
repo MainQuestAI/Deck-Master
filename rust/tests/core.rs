@@ -397,6 +397,95 @@ fn restore_appends_and_keeps_history_and_files() {
 }
 
 #[test]
+fn table_edits_never_drop_cells_during_export() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, String::new()).unwrap();
+    let submit = |columns: &[&str], cells: &[&str]| {
+        let columns = columns
+            .iter()
+            .map(|id| json!({"id":id,"label":id}))
+            .collect::<Vec<_>>();
+        let cells = cells
+            .iter()
+            .enumerate()
+            .map(|(index, id)| json!({"column_id":id,"display_text":(index+1).to_string()}))
+            .collect::<Vec<_>>();
+        ops::put(
+            path,
+            1,
+            patch(json!({"order":["p"],"pages":[{"id":"p","content":{
+                "body_blocks":[{"type":"table","columns":columns,"rows":[{"cells":cells}]}]
+            }}]})),
+        )
+    };
+    for (columns, cells) in [
+        (vec!["name", "cost"], vec!["name", "other"]),
+        (vec!["name", "cost"], vec!["cost", "cost"]),
+        (vec!["name", "cost"], vec!["cost", ""]),
+        (vec!["name"], vec!["", ""]),
+        (vec![""], vec!["a2"]),
+        (vec!["name", "cost", "cost"], vec!["cost"]),
+    ] {
+        assert!(matches!(submit(&columns, &cells), Err(Error::Input(_))));
+        assert_eq!(Store::open(path).unwrap().current().unwrap().version, 1);
+    }
+    submit(&["name", "cost", "notes"], &["cost", "name"]).unwrap();
+    assert!(ops::export_md(path).unwrap().contains("| 2 | 1 |  |"));
+}
+
+#[test]
+fn a_legacy_unmapped_cell_does_not_block_unrelated_changes_or_restore() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    let base = two_pages(path);
+    let mut store = Store::open(path).unwrap();
+    let mut deck = store::load(&store.connection, base).unwrap();
+    let page = &mut deck.pages[0];
+    let page_id = page.id.clone();
+    page.content.body_blocks = serde_json::from_value(json!([{
+        "type":"table","id":"t","columns":[{"id":"name"}],
+        "rows":[{"id":"r","cells":[{"id":"v","column_id":"unknown","display_text":"15"}]}]
+    }]))
+    .unwrap();
+    let tx = store.transaction().unwrap();
+    let old = store::append(&tx, &mut deck, "Legacy table").unwrap();
+    tx.commit().unwrap();
+    let mut content = ops::get(path, None).unwrap()["deck"]["pages"][0]["content"].clone();
+    content["title"] = json!("标题修订");
+    let saved = ops::put(
+        path,
+        old,
+        patch(json!({"pages":[{"id":page_id,"content":content}]})),
+    )
+    .unwrap();
+    assert_eq!(
+        saved.deck.pages[0].content.body_blocks,
+        deck.pages[0].content.body_blocks
+    );
+    let table = content["body_blocks"][0].clone();
+    let duplicate = json!({"body_blocks":[table, table]});
+    assert!(matches!(
+        ops::put(
+            path,
+            saved.version,
+            patch(json!({"pages":[{"id":page_id,"content":duplicate}]}))
+        ),
+        Err(Error::Input(_))
+    ));
+    content["body_blocks"][0]["rows"][0]["cells"][0]["display_text"] = json!("30");
+    assert!(matches!(
+        ops::put(
+            path,
+            saved.version,
+            patch(json!({"pages":[{"id":page_id,"content":content}]}))
+        ),
+        Err(Error::Input(_))
+    ));
+    assert_eq!(ops::restore(path, old).unwrap().deck, deck);
+}
+
+#[test]
 fn ids_are_repaired_including_nested_bullets_and_table_references_and_retry_is_safe() {
     let temp = tempfile::tempdir().unwrap();
     ops::new(temp.path(), String::new()).unwrap();
