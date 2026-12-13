@@ -342,29 +342,42 @@ pub(super) fn default_build(
 }
 
 pub fn build_detail(project: &Path, id: i64) -> Result<Value> {
-    use rusqlite::OptionalExtension;
     let mut store = Store::open(project)?;
     let root = store.root.clone();
     let tx = store.read_transaction()?;
     let current = store::current(&tx)?;
+    build_snapshot(&tx, &root, &current, id, false)
+}
+
+fn stored_findings(raw: &str, imported: bool) -> Result<Value> {
+    let findings: Value = serde_json::from_str(raw)
+        .map_err(|e| Error::DataCorrupt(format!("构建回读 JSON 损坏：{e}")))?;
+    if !imported
+        && (!findings["findings"].is_array()
+            || !matches!(findings["status"].as_str(), Some("pass" | "fail")))
+    {
+        return Err(Error::Tool(
+            "构建回读结果不可读取，请保留原始产物并按需重新构建".into(),
+        ));
+    }
+    Ok(findings)
+}
+
+pub(super) fn build_snapshot(
+    tx: &rusqlite::Connection,
+    root: &Path,
+    current: &crate::model::Snapshot,
+    id: i64,
+    download: bool,
+) -> Result<Value> {
+    use rusqlite::OptionalExtension;
     let row = tx.query_row(
         "SELECT version_id,input_digest,pptx_file,findings_json,missing_pages,created_at FROM builds WHERE id=?",
         [id], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?,r.get::<_,String>(5)?)),
     ).optional()?.ok_or_else(|| Error::Missing(format!("构建 {id} 不存在")))?;
     let (version_id, digest, file, findings, missing, created_at) = row;
-    let findings: Value = serde_json::from_str(&findings)
-        .map_err(|e| Error::DataCorrupt(format!("构建回读 JSON 损坏：{e}")))?;
-    let source = store::load(&tx, version_id)?;
+    let source = store::load(tx, version_id)?;
     let imported = digest == "imported";
-    if !imported
-        && (!findings.is_object()
-            || !findings["findings"].is_array()
-            || !matches!(findings["status"].as_str(), Some("pass" | "fail")))
-    {
-        return Err(Error::Tool(
-            "构建回读结果不可读取；请保留原始产物并按需重新构建".into(),
-        ));
-    }
     let mut pages = Vec::new();
     let mut content_matches = true;
     for (index, page) in source.pages.iter().enumerate() {
@@ -388,21 +401,33 @@ pub fn build_detail(project: &Path, id: i64) -> Result<Value> {
         let Some(artifact) = &page.native else {
             continue;
         };
-        if let Some(plan) = crate::ops::native::readable_native_plan(&root, &artifact.file) {
+        if let Some(plan) = crate::ops::native::readable_native_plan(root, &artifact.file) {
             plans.push((page.id.clone(), plan));
         }
     }
-    let warnings = with_shared_layout(
+    let mut warnings = with_shared_layout(
         stale_image_warnings(&status["stale_images"]),
         &plan_refs(&plans),
     );
-    let content_review = content_review_status(&tx, version_id, &source)?;
-    let current_content_review = content_review_status(&tx, current.version, &current.deck)?;
+    // A damaged check record must not make the historical file inaccessible.
+    let findings = match stored_findings(&findings, imported) {
+        Ok(report) => report,
+        Err(error) if download => {
+            if let Some(items) = warnings.as_array_mut() {
+                items.push(json!({"code":"readback_unavailable","level":"warning","message":error.to_string()}));
+            }
+            Value::Null
+        }
+        Err(error) => return Err(error),
+    };
+    let available = !imported && !findings.is_null();
+    let content_review = content_review_status(tx, version_id, &source)?;
+    let current_content_review = content_review_status(tx, current.version, &current.deck)?;
     Ok(
         json!({"id":id,"version_id":version_id,"build_mode":deck_build_mode(&source),"created_at":created_at,"pptx_url":file_url(&file),
         "findings":findings,"pages":pages,"build_missing_pages":serde_json::from_str::<Value>(&missing)?,
-        "current_version":current.version,"input_changed":input_changed,"readback_available":!imported,
-        "readback_matches_current":if imported {Value::Null} else {json!(!input_changed && content_matches)},
+        "current_version":current.version,"input_changed":input_changed,"readback_available":available,
+        "readback_matches_current":if available {json!(!input_changed && content_matches)} else {Value::Null},
         "warnings":warnings,"content_review":content_review,"current_content_review":current_content_review}),
     )
 }
@@ -481,8 +506,9 @@ mod build_selection_tests {
         let tx = store.transaction().unwrap();
         let source = store::append(&tx, &mut deck, "Source").unwrap();
         tx.commit().unwrap();
-        let report = json!({"status":"pass","findings":[],"visual_review":"not_evaluated","desktop_editing":"not_evaluated"});
-        store.connection.execute("INSERT INTO builds(version_id,input_digest,pptx_file,findings_json,missing_pages) VALUES (?,?, 'synthetic.pptx',?, '[]')",rusqlite::params![source,build_digest(&deck).unwrap(),report.to_string()]).unwrap();
+        let report = json!({"status":"fail","findings":[{"page_id":"p1","code":"missing_text"}]});
+        let file = store.add_file(b"synthetic PPTX", "pptx").unwrap();
+        store.connection.execute("INSERT INTO builds(version_id,input_digest,pptx_file,findings_json,missing_pages) VALUES (?,?,?,?, '[]')",rusqlite::params![source,build_digest(&deck).unwrap(),file,report.to_string()]).unwrap();
         let detail = build_detail(temp.path(), 1).unwrap();
         assert_eq!(detail["readback_matches_current"], true);
         assert_eq!(detail["pages"][0]["pptx_slide"], 1);
@@ -493,12 +519,25 @@ mod build_selection_tests {
         let detail = build_detail(temp.path(), 1).unwrap();
         assert_eq!(detail["input_changed"], false);
         assert_eq!(detail["readback_matches_current"], false);
+        let downloaded = export_pptx(temp.path()).unwrap();
+        assert_eq!(downloaded["readback_matches_current"], false);
+        assert_eq!(downloaded["findings"], report);
         store
             .connection
             .execute("UPDATE builds SET findings_json='broken' WHERE id=1", [])
             .unwrap();
         assert!(build_detail(temp.path(), 1).is_err());
         assert_eq!(workspace(temp.path()).unwrap()["default_build"]["id"], 1);
+        let recovered = export_pptx(temp.path()).unwrap();
+        assert_eq!(recovered["path"], downloaded["path"]);
+        assert_eq!(recovered["readback_available"], false);
+        assert!(
+            recovered["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|w| w["code"] == "readback_unavailable")
+        );
         store
             .connection
             .execute(
@@ -550,6 +589,24 @@ mod build_selection_tests {
         let export = export_pptx(temp.path()).unwrap();
         assert_eq!(export["id"], 2);
         assert_eq!(export["input_changed"], false);
+        assert_eq!(export["readback_available"], false);
+        assert!(export["readback_matches_current"].is_null());
+        assert_eq!(export["warnings"][0]["code"], "readback_unavailable");
+        let report = json!({"status":"fail","findings":[{"code":"missing_visible_atom","page_id":"p1","text":"new"}]});
+        store
+            .connection
+            .execute(
+                "UPDATE builds SET findings_json=? WHERE id=2",
+                [report.to_string()],
+            )
+            .unwrap();
+        let checked = export_pptx(temp.path()).unwrap();
+        assert_eq!(checked["findings"], report);
+        assert_eq!(
+            checked["findings"],
+            build_detail(temp.path(), 2).unwrap()["findings"]
+        );
+        assert_eq!(checked["readback_matches_current"], true);
         assert_eq!(
             std::fs::read(export["path"].as_str().unwrap()).unwrap(),
             b"current build"

@@ -161,6 +161,27 @@ test('delivery view shows content_review, current_content_review, warnings, and 
   assert.ok(document.querySelector('h1').textContent.includes('第一页结论'));
 });
 
+test('a failed readback exposes the exact downloaded cell and its expected text even when inputs match', async () => {
+  const ws = sampleWorkspace();
+  const result = structuredClone(sampleBuildDetail);
+  result.readback_matches_current = true;
+  result.input_changed = false;
+  ws.default_build.input_changed = false;
+  result.findings.findings = [{
+    code: 'table_cell_text_mismatch', page_id: 'p1', table_id: '1',
+    row: 1, column: 2, expected: '5 分钟', actual: '15 分钟',
+  }];
+  globalThis.fetch = async url => Response.json(String(url).startsWith('/api/builds/') ? result : ws);
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(App))); });
+  await act(async () => { document.querySelector('#nav-delivery').click(); });
+  const problem = document.querySelector('details[open] li');
+  assert.ok(problem.textContent.includes('"5 分钟"'));
+  assert.ok(problem.textContent.includes('"15 分钟"'));
+  await act(async () => { problem.querySelector('button').click(); });
+  assert.ok(document.querySelector('h1').textContent.includes(ws.deck.pages[0].content.title));
+});
+
 test('delivery view keeps recent build snapshot alongside updated live content_review and never mislabels live review as build review', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const ws = sampleWorkspace();
