@@ -9,7 +9,7 @@ const PUT_HELP: &str = r#"提交 brief、framing、style 或 pages[].content 会
 新增页时同时提交完整 order 和新增页。kind 可选 judgment、explanation、reference、teaching。判断页的每条证据只用 ref 写出处或用 gap 写待补项，分别列出。
 段落用 text 写正文。列表用 items 写各项，和 labels、callouts、footnotes 一样，每项都是带 text 的对象。
 
-以下示例只适用于新建的空作品。把 JSON 保存为 patch.json，按 deck get 返回的版本执行 deck put --base <版本> patch.json。
+以下示例只适用于新建的空作品。将 JSON 以 UTF-8 写入 patch.json，写入成功后按 deck get 返回的版本执行 deck put --base <版本> patch.json。
 {
   "brief": {
     "title": "排班试点", "audience": "运营负责人", "decision": "是否先试点",
@@ -591,7 +591,16 @@ fn dispatch(cli: Cli, project_explicit: bool) -> Result<()> {
         Commands::Show => print_json(ops::show(&cli.project)?),
         Commands::Get { pages } => print_json(ops::get(&cli.project, pages.as_deref())?),
         Commands::Put { base, file } => {
-            let value: serde_json::Value = serde_json::from_slice(&std::fs::read(file)?)?;
+            let bytes = std::fs::read(&file).map_err(|error| {
+                std::io::Error::new(
+                    error.kind(),
+                    format!(
+                        "无法读取提交文件「{}」（{error}）。请确认文件已写入",
+                        file.display()
+                    ),
+                )
+            })?;
+            let value: serde_json::Value = serde_json::from_slice(&bytes)?;
             let patch = ops::put_patch(value, true)?;
             print_json(ops::put(&cli.project, base, patch)?)
         }

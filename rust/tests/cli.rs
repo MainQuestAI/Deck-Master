@@ -44,6 +44,30 @@ fn put_help_example_saves_a_new_project_and_can_start_production() {
 }
 
 #[test]
+fn put_identifies_the_unwritten_patch_and_can_retry_the_same_version() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    let created = output_json(command(path, &["new"]));
+    let base = created["version"].to_string();
+    let file = path.join("方案 首稿.json");
+    let input = file.to_str().unwrap();
+    let args = ["--error-format", "json", "put", "--base", &base, input];
+    let failed = command(path, &args);
+    assert_eq!(failed.status.code(), Some(2));
+    let error: Value = serde_json::from_slice(&failed.stderr).unwrap();
+    assert_eq!(error["code"], "io");
+    assert!(error["message"].as_str().unwrap().contains(input));
+    assert_eq!(
+        output_json(command(path, &["get"]))["version"],
+        created["version"]
+    );
+
+    std::fs::write(&file, json!({"brief":{"title":"周末试行"}}).to_string()).unwrap();
+    let saved = output_json(command(path, &args));
+    assert_eq!(saved["deck"]["brief"]["title"], "周末试行");
+}
+
+#[test]
 fn put_locates_the_invalid_block_in_a_multi_page_patch() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path();

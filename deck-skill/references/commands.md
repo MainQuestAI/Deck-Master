@@ -24,7 +24,7 @@ deck --project "$DECK_PROJECT" restore <version>
 ```
 
 - 写正文前须先让 `deck show` 或 `deck get` 的原文出现在本次工具结果中，阅读其中的 `writing_brief`（讲述人、语气、待决事项与关注点），再动笔；仅提取版本号不算读过。
-- 空稿没有页面可参考时，先看 `deck put --help` 中可直接保存的框架、判断页和表格示例。只沿用结构，按本次材料写内容。
+- 空稿先看 `deck put --help` 的框架、判断页和表格示例。沿用结构，按材料写内容。把 JSON 以 UTF-8 写入文件，写入成功后再提交。
 - `brief`、`framing`、`style`、`pages[].content` 按完整单元覆盖。只改标题也要先读取该页，保留其余正文再提交。不改的单元省略。回传 `get` 输出前先删去只读计算字段 `writing_brief`、`outline`、`gap_list`。
 - `put --base` 冲突时退出 5 并列出冲突单元，须先重读并合并作者意图再保存。`restore N` 将历史版本恢复为新版本，不删历史。
 - 局部改稿：`get --pages p2` 只取目标页；只改讲稿时仅提交 `{id, notes}`；新增或删页须同时提交完整 `order` 和 `pages` 中对应的页；删页在 `pages` 中提交被删页的 `{id}`；重排只交 `order`。
