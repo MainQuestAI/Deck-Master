@@ -32,6 +32,12 @@ fn put_help_example_saves_a_new_project_and_can_start_production() {
             file.to_str().unwrap(),
         ],
     ));
+    let constraint = saved["deck"]["brief"]["constraints"][0].as_str().unwrap();
+    assert!(!constraint.trim().is_empty());
+    let exported = command(path, &["export", "md"]);
+    assert!(exported.status.success());
+    let manuscript = String::from_utf8(exported.stdout).unwrap();
+    assert!(manuscript.contains(constraint));
     let ids = saved["deck"]["pages"]
         .as_array()
         .unwrap()
