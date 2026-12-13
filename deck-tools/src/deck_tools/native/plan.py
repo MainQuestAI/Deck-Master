@@ -398,10 +398,13 @@ def validate_plan(plan, page):
     atoms = {a["atom_id"]: a["text"] for a in visible_atoms(projected) if a["text"] is not None}
     covered = set()
 
-    def text(item):
+    def text(item, where):
         atom = item.get("atom_id")
         if atom not in atoms or item.get("text") != atoms[atom]:
-            raise ValueError(f"文字必须与当前 content 的 atom 一致：{atom}")
+            raise ValueError(
+                f"{where} 的文字与 {atom} 不符，请从 atoms.json 选用对应条目的完整原文。"
+                "单独显示的短标签需要独立条目"
+            )
         covered.add(atom)
 
     def margin(item):
@@ -415,7 +418,7 @@ def validate_plan(plan, page):
         ):
             raise ValueError("margin 必须是非负有限数字或 [上,右,下,左] 四个非负有限数字（原图像素）")
 
-    for op in plan["ops"]:
+    for index, op in enumerate(plan["ops"]):
         kind = op["op"]
         if kind not in ("text", "shape", "arrow", "icon", "image", "table"):
             raise ValueError(f"不支持的原语：{kind}")
@@ -438,7 +441,7 @@ def validate_plan(plan, page):
         if kind == "text":
             if "color" in op:
                 _validate_color(op["color"], "text.color")
-            text(op)
+            text(op, f"ops[{index}]")
         elif kind == "table":
             if "color" in op:
                 _validate_color(op["color"], "table.color")
@@ -465,14 +468,14 @@ def validate_plan(plan, page):
                 sum(heights), op["bbox"][3]
             ):
                 raise ValueError("表格行高和列宽合计必须等于 bbox")
-            for row in rows:
-                for cell in row:
+            for row_index, row in enumerate(rows):
+                for col_index, cell in enumerate(row):
                     if "color" in cell:
                         _validate_color(cell["color"], "table.cell.color")
                     if "fill" in cell:
                         _validate_color(cell["fill"], "table.cell.fill", allow_none=True)
                     margin(cell)
-                    text(cell)
+                    text(cell, f"ops[{index}].cells[{row_index}][{col_index}]")
         elif kind == "icon":
             if "color" in op:
                 _validate_color(op["color"], "icon.color")

@@ -128,6 +128,35 @@ def _warning_codes(page, plan):
     return result, [item['code'] for item in result.get('warnings', [])]
 
 
+def test_fragment_points_to_text_op_and_accepts_independent_label():
+    page, plan = _plan(
+        {'title': '接单后进入排队'},
+        [
+            _text('atom:p1:title', '接单后进入排队', [20, 20, 300, 40]),
+            _text('atom:p1:title', '排队', [20, 80, 100, 40]),
+        ],
+    )
+    with pytest.raises(ValueError) as error:
+        native.validate_plan(plan, page)
+    assert 'ops[1]' in str(error.value)
+    assert 'atom:p1:title' in str(error.value)
+
+    page['content']['labels'] = [{'id': 'queue', 'text': '排队'}]
+    plan['ops'][1]['atom_id'] = 'atom:p1:label:queue:text'
+    native.validate_plan(plan, page)
+
+
+def test_cell_mismatch_points_to_row_column_and_atom(sample):
+    _, page, plan = sample
+    index = next(i for i, op in enumerate(plan['ops']) if op['op'] == 'table')
+    cell = plan['ops'][index]['cells'][1][1]
+    cell['text'] = '4'
+    with pytest.raises(ValueError) as error:
+        native.validate_plan(plan, page)
+    assert f'ops[{index}].cells[1][1]' in str(error.value)
+    assert cell['atom_id'] in str(error.value)
+
+
 def test_repeated_long_atom_warns_and_keeps_exit_code(tmp_path):
     sentence = '一二三 四五六七八'
     page, plan = _plan(
