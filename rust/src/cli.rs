@@ -143,6 +143,8 @@ enum ReviewCommand {
         record: String,
         #[arg(long, help = "出稿审稿的六项检查 JSON")]
         checks: Option<PathBuf>,
+        #[arg(long, help = "仅出稿审稿必填，使用通读该稿时 deck get 返回的 version")]
+        base: Option<i64>,
     },
     #[command(about = "按类型、状态或页面读取审阅记录")]
     List {
@@ -376,6 +378,7 @@ fn dispatch(cli: Cli, project_explicit: bool) -> Result<()> {
                 reviewer,
                 record,
                 checks,
+                base,
             } => {
                 if record == "content_review" {
                     if page.is_some() {
@@ -388,16 +391,22 @@ fn dispatch(cli: Cli, project_explicit: bool) -> Result<()> {
                             "出稿审稿需要 --checks 指向六项检查的 JSON 文件".into(),
                         ));
                     };
+                    let base = base.ok_or_else(|| {
+                        Error::Input(
+                            "出稿审稿需要 --base，请使用通读该稿时 deck get 返回的 version".into(),
+                        )
+                    })?;
                     print_json(ops::review_add_content(
                         &cli.project,
+                        base,
                         text.as_deref().unwrap_or(""),
                         &reviewer,
                         &method,
                         &checks,
                     )?)
-                } else if checks.is_some() {
+                } else if checks.is_some() || base.is_some() {
                     Err(Error::Input(
-                        "--checks 只用于出稿审稿（--record content_review）".into(),
+                        "--checks 和 --base 只用于出稿审稿（--record content_review）".into(),
                     ))
                 } else {
                     print_json(ops::review_add(

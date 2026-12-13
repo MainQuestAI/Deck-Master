@@ -41,6 +41,6 @@ description: 用 Rust deck 协调完整制作、续作和跨职责返修。接�
 
 ## 完成
 
-交付前先用 `deck get` 通读最终页并按 [出稿审稿六项](references/method-review.md#出稿审稿六项) 执行 `deck review add --record content_review`（含「待补」与内部条目核对，规则见 [page-writing.md](references/page-writing.md#硬性缺口与内部条目)），再将 `export md`、`build` 或 `export pptx` 视作交付。可读稿检查不代替 PPTX 画面还原与视觉人判；没有实际阅图不称视觉通过。
+交付前先用 `deck get` 通读最终页并按 [出稿审稿六项](references/method-review.md#出稿审稿六项) 执行 `deck review add --record content_review --base <version>`（含「待补」与内部条目核对，规则见 [page-writing.md](references/page-writing.md#硬性缺口与内部条目)），再将 `export md`、`build` 或 `export pptx` 视作交付。可读稿检查不代替 PPTX 画面还原与视觉人判；没有实际阅图不称视觉通过。
 
 说明完成了哪一范围、做了哪些取舍、还有什么未验证；已授权的整项任务在内容、设计与必要审查之间持续推进。出错时按 CLI 错误信息处理，不用占位产物代替失败。
