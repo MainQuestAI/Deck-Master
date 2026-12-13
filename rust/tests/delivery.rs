@@ -912,6 +912,45 @@ fn build_and_export_warn_when_the_original_is_stale_but_the_page_was_readopted()
 }
 
 #[test]
+fn svg_build_uses_each_pages_assets_and_does_not_reuse_a_rebound_logo() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    setup(path);
+    put_available_build_font(path);
+    let image = path.join("logo.png");
+    png(&image);
+    ops::asset_add(path, "first", &image, &["p1".into()], "", "").unwrap();
+    ops::asset_add(path, "second", &image, &["p2".into()], "", "").unwrap();
+    let mut store = Store::open(path).unwrap();
+    let mut deck = store.current().unwrap().deck;
+    let family = available_font();
+    for (i, logo) in ["first", "second"].iter().enumerate() {
+        let page = &deck.pages[i];
+        let svg = format!(
+            r#"<svg viewBox="0 0 1280 720"><image href="{logo}" x="40" y="20" width="60" height="60"/><text x="140" y="80" font-size="36" font-family="{family}" data-atom-id="atom:{}:title">{}</text></svg>"#,
+            page.id, page.content.title
+        );
+        deck.pages[i].svg = Some(Artifact {
+            file: store.add_file(svg.as_bytes(), "svg").unwrap(),
+            basis: ops::basis("svg", &deck, page).unwrap(),
+        });
+    }
+    let tx = store.transaction().unwrap();
+    let baseline = store::append(&tx, &mut deck, "Scoped SVGs").unwrap();
+    tx.commit().unwrap();
+    let built = ops::build(path).unwrap();
+    assert_eq!(built["findings"]["status"], "pass");
+    ops::asset_add(path, "first", &image, &["p2".into()], "", "").unwrap();
+    let old = ops::export_pptx(path).unwrap();
+    assert_eq!(old["path"], built["path"]);
+    assert_eq!(old["input_changed"], true);
+    assert!(ops::build(path).unwrap_err().to_string().contains("p1"));
+    assert_eq!(ops::export_pptx(path).unwrap()["id"], old["id"]);
+    ops::restore(path, baseline).unwrap();
+    assert_eq!(ops::export_pptx(path).unwrap()["input_changed"], false);
+}
+
+#[test]
 fn build_retains_notes_reports_missing_and_export_compares_inputs_after_restore() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path();

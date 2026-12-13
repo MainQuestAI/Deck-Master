@@ -95,7 +95,7 @@ def _compile_mixed_job(job: dict, *, preview: bool) -> dict:
         if "svg" in page:
             svg_bytes = Path(page["svg"]).read_bytes()
             icon_license = icon_license or b'data-icon-license="lucide-1.49.0"' in svg_bytes
-            parsed = parse_svg(svg_bytes, page_id=page["id"], assets=assets)
+            parsed = parse_svg(svg_bytes, page_id=page["id"], assets=page.get("assets", assets))
             parsed["speaker_notes"] = normalize_notes(page.get("notes", ""))
             parsed_svgs[page["id"]] = parsed
         elif "plan" in page:
@@ -183,9 +183,12 @@ def compile_job(job, *, preview=False):
     if any("plan" in page for page in pages):
         return _compile_mixed_job(job, preview=preview)
     canvas = job["canvas"]
-    assets = job.get("assets", {})
+    assets = {p["id"]: p.get("assets", job.get("assets", {})) for p in pages}
     template_path = job.get("theme")
-    parsed = [parse_svg(Path(p["svg"]).read_bytes(), page_id=p["id"], assets=assets) for p in pages]
+    parsed = [
+        parse_svg(Path(p["svg"]).read_bytes(), page_id=p["id"], assets=assets[p["id"]])
+        for p in pages
+    ]
     fonts = resolve_fonts(parsed)
     # Validate requested fonts even when a page contains no text in that family.
     for name in job.get("fonts", []):
@@ -197,7 +200,7 @@ def compile_job(job, *, preview=False):
             width_px=canvas["slide_width_in"] * 96,
             height_px=canvas["slide_height_in"] * 96,
             fonts=fonts,
-            assets={p["id"]: assets for p in pages},
+            assets=assets,
             template_path=Path(template_path) if template_path else None,
         ),
         output,
