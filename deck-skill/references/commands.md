@@ -42,7 +42,7 @@ deck doctor --fonts "Noto Sans CJK SC"
 内容完成不自动进入本节，由 `deck-design` 在授权范围内执行。
 
 ```bash
-# 按需登记外部视觉素材（省略 --page 为公共素材；同 ID 替换整条记录）
+# 登记外部素材（省略 --page 全稿可用，同 ID 整条替换）。重绘自动附上本页原图，无需另加。
 deck --project "$DECK_PROJECT" asset add <素材ID> <文件> --page p1 --source <来源> --license <许可>
 
 # 1. 生图：每次外部调用前先登记 run call，原文提交 task.md 与 attachments.json

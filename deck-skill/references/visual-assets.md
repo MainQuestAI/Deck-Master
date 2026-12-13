@@ -25,7 +25,7 @@ deck --project <project> asset add work-logo <logo.png> --source <来源> --lice
 
 PNG/JPEG 按 EXIF 方向转正，无需转正时保留原字节。SVG 先用 `rsvg-convert` 渲染为 PNG。缺少工具或渲染失败时按 CLI 提示处理。GIF、WebP 不能直接登记为图片素材。除随包的 Tabler outline 图标库（MIT，许可见安装目录）外，不把第三方整库带入仓库、项目或提示词。
 
-`run start` 只将公共素材和绑定本页的素材复制到工作目录，并列在 attachments.json 中。style.json 可以包含完整作品清单；实际附件只取 attachments.json 已随附的文件，素材 ID 不能代替附件。不要把素材 ID 写进会导出的 purpose / layout，也不要写进可读稿。
+`run start` 随附公共素材和绑定本页的素材。若本页已有原图，自动在最后附上，重绘时无需再登记为素材。按 `attachments.json` 提交实际文件，别把 `style.json` 的全稿清单当作本页附件。素材 ID 不能代替文件，也不要写进会导出的 purpose、layout 或可读稿。
 
 ## 来源与许可
 
