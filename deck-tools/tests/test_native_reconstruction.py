@@ -698,6 +698,51 @@ def test_readback_matches_overlapping_values_inside_separate_text_objects(tmp_pa
     assert not any(item['code'] == 'missing_visible_atom' for item in report['findings'])
 
 
+def test_native_readback_checks_current_text_in_the_planned_row(tmp_path):
+    rows = [{'id': key, 'cells': [{'column_id': 'time', 'display_text': text}]}
+            for key, text in [('urgent', '15 分钟'), ('normal', '1 小时')]]
+    table = {'type': 'table', 'id': 'response', 'columns': [{'id': 'time', 'label': '时限'}], 'rows': rows}
+    atoms = visible_atoms(projection({'id': 'p1', 'content': {'body_blocks': [table]}}))
+    cells = [[{'atom_id': item['atom_id'], 'text': item['text']}] for item in atoms]
+    page, output = _text_page(tmp_path, [table], [{
+        'op': 'table', 'bbox': [20, 20, 300, 150], 'col_widths': [300],
+        'row_heights': [50, 50, 50], 'cells': cells,
+    }])
+    assert native.readback(output, [page])['status'] == 'pass'
+    rows[0]['cells'][0]['display_text'] = '5 分钟'
+    report = native.readback(output, [page])
+    assert report['status'] == 'fail'
+    finding, = report['findings']
+    assert (finding['row'], finding['column'], finding['expected'], finding['actual']) == (1, 0, '5 分钟', '15 分钟')
+
+    rows[0]['cells'][0]['display_text'] = '1 小时'
+    rows[1]['cells'][0]['display_text'] = '15 分钟'
+    mismatches = native.readback(output, [page])['findings']
+    assert [(item['row'], item['expected']) for item in mismatches] == [(1, '1 小时'), (2, '15 分钟')]
+
+    # The file itself can disagree with both the plan and the current text.
+    rows[0]['cells'][0]['display_text'] = '15 分钟'
+    rows[1]['cells'][0]['display_text'] = '1 小时'
+    edited = Presentation(output)
+    grid = edited.slides[0].shapes[0].table
+    grid.cell(1, 0).text = '1 小时'
+    grid.cell(2, 0).text = '15 分钟'
+    edited.save(output)
+    assert [item['actual'] for item in native.readback(output, [page])['findings']] == ['1 小时', '15 分钟']
+
+
+def test_native_readback_does_not_match_a_shortened_or_deleted_paragraph(tmp_path):
+    paragraph = {'id': 'time', 'type': 'paragraph', 'text': '15 分钟'}
+    page, output = _text_page(tmp_path, [paragraph], [
+        _text('atom:p1:block:time:text', '15 分钟', [20, 20, 180, 40]),
+    ])
+    assert native.readback(output, [page])['status'] == 'pass'
+    paragraph['text'] = '5 分钟'
+    assert native.readback(output, [page])['status'] == 'fail'
+    page['content']['body_blocks'] = []
+    assert native.readback(output, [page])['status'] == 'fail'
+
+
 def test_readback_does_not_join_characters_around_a_consumed_span(tmp_path):
     blocks = [{'id': 'gap', 'type': 'paragraph', 'text': '甲乙'}]
     page = {'id': 'p1', 'content': {'title': '中间', 'body_blocks': blocks}, 'notes': '合成讲稿', 'plan': ''}
