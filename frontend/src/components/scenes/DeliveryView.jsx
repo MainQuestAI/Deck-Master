@@ -99,7 +99,7 @@ function ReadbackFindings({ result, loading }) {
 }
 
 export default function DeliveryView() {
-  const { workspace, stopRun, loadMoreRuns, busy, build, buildResult, buildLoading, buildError, defaultBuild, download, downloadStatus, downloadSnapshot, openDrawer, getPage, getPageNumStr, openPage, compareCandidate } = useDeckMaster();
+  const { workspace, stopRun, loadMoreRuns, busy, build, buildResult, buildLoading, buildError, defaultBuild, download, downloadStatus, downloadSnapshot, openDrawer, getPage, getPageNumStr, openPage, openHostHandoff, compareCandidate } = useDeckMaster();
   const runs = workspace.runs || [];
   const liveContentReview = workspace.content_review || null;
   const snapshotReview = (downloadSnapshot?.kind === 'build' || downloadSnapshot?.kind === 'export-pptx')
@@ -113,10 +113,23 @@ export default function DeliveryView() {
       : null;
   const warnings = groupDeliveryWarnings(downloadStatus?.warnings ?? buildResult?.warnings ?? []);
   const hasDownloadablePptx = Boolean(defaultBuild || buildResult);
+  const empty = workspace.artifact_status?.build_mode === 'empty';
+  const pages = workspace.deck.pages;
+  const nextPage = pages.find(item => item.image?.file) || pages[0];
+  const nextIntent = !nextPage ? 'fill_content' : nextPage.image?.file ? 'rebuild_editable' : 'redraw_image';
   return <div>
     <div className="view-head"><div><h1>任务与交付</h1><p>停止进行中的任务，构建并下载当前作品。</p></div><button className="button" onClick={() => openDrawer('history')}>版本历史与恢复</button></div>
-    <section className="s4-panel"><h2>构建与下载</h2><div className="head-actions s4-actions"><button className="primary" onClick={build} disabled={busy.build}>{busy.build ? '正在构建…' : '构建 PPTX'}</button><button className="button" onClick={() => download('md')} disabled={busy['export-md']}>下载 Markdown</button><button className="button" onClick={() => download('pptx')} disabled={busy['export-pptx'] || !hasDownloadablePptx}>下载 PPTX</button></div>
-      {!hasDownloadablePptx && <p className="muted delivery-disabled-hint">尚无可用 PPTX 构建；完成页面还原并点击「构建 PPTX」后即可下载。</p>}
+    <section className="s4-panel"><h2>构建与下载</h2>
+      <div className="head-actions s4-actions">
+        {empty && <button className="primary" onClick={() => openHostHandoff(nextPage?.id, nextIntent)}>
+          {nextPage ? `制作第 ${getPageNumStr(nextPage.id)} 页${nextPage.image?.file ? '可编辑页' : '原图'}` : '交给 Host 起稿'}
+        </button>}
+        <button className={empty ? 'button' : 'primary'} onClick={build} disabled={busy.build || empty}>{busy.build ? '正在构建…' : '构建 PPTX'}</button>
+        <button className="button" onClick={() => download('md')} disabled={busy['export-md']}>下载 Markdown</button>
+        <button className="button" onClick={() => download('pptx')} disabled={busy['export-pptx'] || !hasDownloadablePptx}>下载 PPTX</button>
+      </div>
+      {empty && <p className="muted delivery-disabled-hint">{hasDownloadablePptx ? '可下载上次构建的 PPTX。' : '尚无可用 PPTX 构建。'}至少采用一页可编辑页后即可构建。</p>}
+      {!empty && !hasDownloadablePptx && <p className="muted delivery-disabled-hint">尚无可用 PPTX 构建。点击「构建 PPTX」后即可下载。</p>}
       <ReadbackFindings result={buildResult} loading={buildLoading} />
       <ArtifactStatus status={workspace.artifact_status} />
       {defaultBuild && <><p>默认构建 #{defaultBuild.id} · 来源版本 {defaultBuild.version_id}</p><ArtifactStatus status={defaultBuild} /></>}

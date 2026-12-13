@@ -564,6 +564,34 @@ test('overview Host handoff uses workspace.reviews counts and preserves ReviewPa
   assert.ok(card);
   assert.ok(card.textContent.includes('复制指令不会自动启动生成'));
   assert.ok(card.textContent.includes('#3'));
+  assert.ok(card.textContent.includes(brief.title));
+  assert.ok(card.textContent.includes('review get 3'));
+  assert.ok(card.textContent.includes('版本 7'));
+  await click('复制指令', card);
+  assert.ok(card.querySelector('[role="alert"]'));
+  assert.ok(card.querySelector('pre').textContent.includes('review get 3'));
+});
+
+test('empty editable preview offers original creation until an original is available', async t => {
+  await mount(t);
+  payload.artifact_status.build_mode = 'empty';
+  payload.deck.pages = [{
+    id: 'p1', purpose: '结论', layout: '', notes: '', todo: [], refs: [], kind: 'judgment', argument: null,
+    content: { title: '第一页', subtitle: '', body_blocks: [], labels: [], callouts: [], footnotes: [] },
+    image: null, svg: null, preview: null,
+  }];
+  await poll(t);
+  await act(async () => { state.openPage('p1'); });
+  await click('可编辑页预览');
+  await click('进入制作');
+  const select = document.querySelector('#host-handoff select');
+  assert.equal(select.value, 'redraw_image');
+  assert.equal(select.querySelector('[value="rebuild_editable"]'), null);
+  payload.deck.pages[0].image = { file: 'page.png', basis: 'img-v2:1' };
+  payload.version++;
+  await poll(t);
+  await click('进入制作');
+  assert.equal(select.value, 'rebuild_editable');
 });
 
 test('single-page Host handoff isolates page drafts across page switches, preserves across scene switches, consumes nonce and protects page ReviewPanel draft', async t => {

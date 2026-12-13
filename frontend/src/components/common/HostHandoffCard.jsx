@@ -1,12 +1,6 @@
 import React, { useEffect } from 'react';
 import { useDeckMaster } from '../../context/DeckMasterContext';
 
-const INTENTS = [
-  { id: 'fill_content', label: '补齐内容/论证' },
-  { id: 'redraw_image', label: '重绘原图' },
-  { id: 'rebuild_editable', label: '按原图重做可编辑页' },
-];
-
 export function selectVisualBasis({ workspace, pageId = null }) {
   const deck = workspace?.deck || {};
   const style = deck.style || {};
@@ -28,7 +22,7 @@ export function selectVisualBasis({ workspace, pageId = null }) {
     fonts,
     theme,
     assets,
-    hasOriginal: Boolean(page?.image?.file),
+    hasOriginal: pageId ? Boolean(page?.image?.file) : (deck.pages || []).some(item => item.image?.file),
     staleImage: Boolean(pageId && staleImages.includes(pageId)),
     stalePage: Boolean(pageId && stalePages.includes(pageId)),
     staleImageCount: staleImages.length,
@@ -36,21 +30,21 @@ export function selectVisualBasis({ workspace, pageId = null }) {
   };
 }
 
-export function buildHostInstruction({ pageId, pageTitle, pageNumStr, intentLabel, note, reviewId }) {
+export function buildHostInstruction({ title, version, pageId, pageTitle, pageNumStr, intentLabel, note, reviewId }) {
   const scope = pageId
     ? `第 ${pageNumStr || pageId} 页（${pageId}${pageTitle ? ` · ${pageTitle}` : ''}）`
     : '整份作品';
   const lines = [
-    `请在当前项目中处理「${intentLabel}」（范围：${scope}）。`,
+    `请在${title ? `《${title}》` : '当前作品'}中处理「${intentLabel}」，范围为${scope}。`,
   ];
   if (note.trim()) {
-    lines.push(`作者说明：${note.trim()}`);
+    lines.push(note.trim());
   }
-  if (reviewId != null) {
-    lines.push(`已记录审阅意见 #${reviewId}，请用 deck review list 查看后执行。`);
-  } else {
-    lines.push('请先用 deck review list 查看最新未处理意见后再执行。');
-  }
+  const review = reviewId == null ? 'review list' : `review get ${reviewId}`;
+  const target = reviewId == null ? '待处理意见' : `意见 #${reviewId}`;
+  const source = version == null ? '' : `（记录于版本 ${version}）`;
+  lines.push(`请将 DECK_PROJECT 指向这份作品的目录，用 deck --project "$DECK_PROJECT" ${review} 读取${target}${source}。`);
+  lines.push('用 deck --project "$DECK_PROJECT" get 核对当前稿，如有新修改请保留。');
   return lines.join('\n');
 }
 
@@ -67,6 +61,13 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
   } = useDeckMaster();
   const scope = pageId ? `page:${pageId}` : 'deck';
   const basis = selectVisualBasis({ workspace, pageId });
+  const intents = [{ id: 'fill_content', label: '补齐内容/论证' }];
+  if (pageId || workspace.deck.pages.length) {
+    intents.push({ id: 'redraw_image', label: basis.hasOriginal ? (pageId ? '重绘原图' : '制作或重绘原图') : '制作原图' });
+  }
+  if (basis.hasOriginal) {
+    intents.push({ id: 'rebuild_editable', label: pageId ? '按原图制作可编辑页' : '仅按已有原图制作可编辑页' });
+  }
   const formatAssetScope = asset => {
     if (!Array.isArray(asset.pages) || asset.pages.length === 0) return '全稿';
     return `第 ${asset.pages.map(id => getPageNumStr(id)).join('、')} 页`;
@@ -76,7 +77,7 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
     intent: 'fill_content',
     note: '',
     instruction: '',
-    copied: false,
+    copyStatus: '',
   };
 
   useEffect(() => {
@@ -90,7 +91,7 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
   }, [handoffRequest, pageId, scope, updateHandoffDraft, consumeHandoffRequest]);
 
   const saving = !!busy[`handoff-add-${scope}`];
-  const currentIntent = INTENTS.find(item => item.id === state.intent) || INTENTS[0];
+  const currentIntent = intents.find(item => item.id === state.intent) || intents[0];
 
   const submitHandoff = async event => {
     event.preventDefault();
@@ -103,6 +104,8 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
     if (!review) return;
     updateHandoffDraft(scope, {
       instruction: buildHostInstruction({
+        title: workspace.deck.brief?.title,
+        version: review.version_id,
         pageId,
         pageTitle,
         pageNumStr,
@@ -110,17 +113,17 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
         note: noteText,
         reviewId: review.id,
       }),
-      copied: false,
+      copyStatus: '',
       note: '',
     });
   };
 
   const copyInstruction = async () => {
     try {
-      await navigator.clipboard?.writeText(state.instruction);
-      updateHandoffDraft(scope, { copied: true });
+      await navigator.clipboard.writeText(state.instruction);
+      updateHandoffDraft(scope, { copyStatus: 'copied' });
     } catch {
-      updateHandoffDraft(scope, { copied: false });
+      updateHandoffDraft(scope, { copyStatus: 'failed' });
     }
   };
 
@@ -197,11 +200,11 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
         <label className="form-group s4-field">
           <span>交接意图</span>
           <select
-            value={state.intent}
+            value={currentIntent.id}
             disabled={saving}
             onChange={event => updateHandoffDraft(scope, { intent: event.target.value })}
           >
-            {INTENTS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            {intents.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </label>
         <label className="form-group s4-field">
@@ -224,9 +227,10 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
         <div className="row between">
           <strong>Host 指令</strong>
           <button type="button" className="button tiny" onClick={copyInstruction}>
-            {state.copied ? '已复制指令' : '复制指令'}
+            {state.copyStatus === 'copied' ? '已复制指令' : '复制指令'}
           </button>
         </div>
+        {state.copyStatus === 'failed' && <p role="alert">复制失败，请选中下方指令手动复制。</p>}
         <pre className="s4-reading">{state.instruction}</pre>
         <p className="muted">注意：复制指令不会自动启动生成，请粘贴到当前 Host 会话中继续执行。</p>
       </section>}

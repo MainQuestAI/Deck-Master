@@ -272,6 +272,7 @@ function WorkspaceProvider({ children, initialWorkspace, onWorkspaceChange }) {
       setScene('overview');
     }
     setHandoffRequest({ pageId: pageId || null, intent, nonce: ++handoffNonceRef.current });
+    setTimeout(() => document.querySelector('#host-handoff select')?.focus(), 0);
   };
   const consumeHandoffRequest = useCallback((nonce) => {
     setHandoffRequest(current => (current && current.nonce === nonce ? null : current));
@@ -284,7 +285,7 @@ function WorkspaceProvider({ children, initialWorkspace, onWorkspaceChange }) {
         intent: 'fill_content',
         note: '',
         instruction: '',
-        copied: false,
+        copyStatus: '',
         ...(prev[scope] || {}),
         ...patch,
       },

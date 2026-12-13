@@ -104,6 +104,22 @@ afterEach(async () => {
   document.body.innerHTML = '<div id="root"></div>';
 });
 
+test('empty delivery keeps prior downloads and sends the first page with an original to the Host', async () => {
+  const ws = sampleWorkspace();
+  ws.deck.pages.reverse();
+  ws.artifact_status = { build_mode: 'empty', missing_pages: ['p2', 'p1'], stale_pages: [], stale_images: [] };
+  globalThis.fetch = async url => Response.json(String(url).startsWith('/api/builds/') ? sampleBuildDetail : ws);
+  root = createRoot(document.getElementById('root'));
+  await act(async () => { root.render(createElement(DeckMasterProvider, null, createElement(App))); });
+  await act(async () => { document.querySelector('#nav-delivery').click(); });
+  const button = text => [...document.querySelectorAll('button')].find(btn => btn.textContent === text);
+  assert.equal(button('构建 PPTX').disabled, true);
+  assert.equal(button('下载 PPTX').disabled, false);
+  assert.equal(button('下载 Markdown').disabled, false);
+  await act(async () => { button('制作第 02 页可编辑页').click(); });
+  assert.equal(document.querySelector('#host-handoff select').value, 'rebuild_editable');
+});
+
 test('safeExportFilename sanitizes unsafe title characters and falls back cleanly', () => {
   assert.equal(safeExportFilename('季度汇报: Q4/计划*', 'pptx'), '季度汇报 Q4 计划.pptx');
   assert.equal(safeExportFilename('   ...   ', 'md'), 'deck.md');
