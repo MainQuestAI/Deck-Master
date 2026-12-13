@@ -136,7 +136,9 @@ archive into a new directory. The archive is read without modification.
    The [sample](examples/first-run/README.md) uses synthetic materials.
 3. View the draft with `deck serve ./first-deck`. Open the local `127.0.0.1` URL printed in the terminal.
 
-After reading the draft and notes, open one page, choose the Host handoff, and paste the instruction into Codex to create a sample image. Adopt the image before requesting an editable reconstruction.
+After reading the draft and notes, open one page and choose **交给 Host** (Host handoff). Select **制作原图** (create an image), generate the instruction, and paste it into Codex.
+
+Back in the workbench, review the sample. If it is already in use, give feedback directly. If it was saved as a candidate, open **任务与交付** (tasks and delivery) and choose **比对与采用** (compare and adopt) to decide whether to use it. Once satisfied, choose **按原图制作可编辑页** in the page’s Host handoff to reconstruct it as editable objects.
 
 `deck-master`, `deck-content`, `deck-design`, and `deck-review` share
 `references/` and `assets/` and call `deck`. Further commands are in
