@@ -4,13 +4,8 @@ from deck_tools import doctor
 from deck_tools.render import NeedsTool
 
 
-def test_missing_rsvg_convert_blocks_and_names_the_install(monkeypatch):
-    def fake_executable(name):
-        if name == "rsvg-convert":
-            raise NeedsTool("rsvg-convert unavailable")
-        return f"/usr/bin/{name}"
-
-    monkeypatch.setattr(doctor, "executable", fake_executable)
+def test_missing_rsvg_convert_blocks_and_names_the_install(monkeypatch, tmp_path):
+    monkeypatch.setenv("DECK_MASTER_RSVG_CONVERT", str(tmp_path / "missing"))
     monkeypatch.setattr(doctor, "renderer_environment", lambda: None)
     result = doctor.diagnose([])
     assert result["status"] == "needs_tool"
@@ -91,13 +86,8 @@ def test_macos_homebrew_fontconfig_fallback_and_brew_hint(monkeypatch, tmp_path)
     assert fc_check["path"] == str(fake_conf)
 
 
-def test_missing_pdftotext_blocks_with_poppler_hint(monkeypatch):
-    def fake_executable(name):
-        if name == "pdftotext":
-            raise NeedsTool("pdftotext unavailable")
-        return f"/usr/bin/{name}"
-
-    monkeypatch.setattr(doctor, "executable", fake_executable)
+def test_missing_pdftotext_blocks_with_poppler_hint(monkeypatch, tmp_path):
+    monkeypatch.setenv("DECK_MASTER_PDFTOTEXT", str(tmp_path / "missing"))
     monkeypatch.setattr(doctor, "renderer_environment", lambda: None)
     result = doctor.diagnose([])
     assert result["status"] == "needs_tool"
