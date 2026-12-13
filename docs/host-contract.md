@@ -24,8 +24,8 @@ Deck Master does not embed an LLM, ImageGen provider, or agent loop. Any externa
 4. **Visual production (`image` / `svg` / `native`)**:
    - Start a tracked run: `deck --project <DIR> run start <kind> --pages <p1,p2> [--max-calls N]`
    - Before any paid external call (e.g., ImageGen), register spend via `deck --project <DIR> run call <run_id> <page_id>` (rejects stale basis or exhausted `max_calls`).
-   - Submit candidate artifact: `deck --project <DIR> run result <run_id> <page_id> <file>`
-   - Adopt verified candidate: `deck --project <DIR> run adopt <run_id> <page_id> --expected-file <file>`. Use the `file` returned with the preview, or `result_file` from `run show` when resuming. On conflict, inspect the replacement before adopting. For `native`, `--note "<specific visual comparison>"` is mandatory.
+   - Submit with `deck --project <DIR> run result <run_id> <page_id> <file>`. The first image is applied automatically while the run is open and both its basis and original image are unchanged. Check the page’s `image.file` in `get` when resuming. A duplicate submission may return `adopted: false` for the current image. Leave it in place while awaiting author feedback.
+   - To adopt a reviewed candidate, use `deck --project <DIR> run adopt <run_id> <page_id> --expected-file <file>`. Use the `file` returned with the preview, or `result_file` from `run show` when resuming. On conflict, inspect the replacement before adopting. For `native`, `--note "<specific visual comparison>"` is mandatory.
    - Native helper commands: `deck icon search "<query>" [--limit N]`, `deck --project <DIR> run crop <run_id> <page_id> --bbox x,y,w,h --name <name>`, `deck --project <DIR> run validate <run_id> <page_id> <plan.json>`.
 5. **Build & export**:
    - `deck --project <DIR> build` (runs readback checks and records findings)
