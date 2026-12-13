@@ -62,6 +62,7 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
   const scope = pageId ? `page:${pageId}` : 'deck';
   const intentSelect = useRef(null);
   const basis = selectVisualBasis({ workspace, pageId });
+  const includeOriginal = pageId && basis.hasOriginal;
   const intents = [{ id: 'fill_content', label: '补齐内容/论证' }];
   if (pageId || workspace.deck.pages.length) {
     intents.push({ id: 'redraw_image', label: basis.hasOriginal ? (pageId ? '重绘原图' : '制作或重绘原图') : '制作原图' });
@@ -174,19 +175,17 @@ export default function HostHandoffCard({ pageId = null, pageTitle = '', pageNum
           </p>
           <div>
             <strong>{pageId ? '本页随附素材：' : '作品已登记素材：'}</strong>
-            {basis.assets.length > 0 ? (
+            {basis.assets.length > 0 || includeOriginal ? (
               <ul>
                 {basis.assets.map(asset => (
                   <li key={asset.id}>
                     {asset.id}（{formatAssetScope(asset)}）{asset.source ? ` · ${asset.source}` : ''}
                   </li>
                 ))}
+                {includeOriginal && <li>上一版原图（重绘参考）</li>}
               </ul>
             ) : (
               <span className="muted">{pageId ? '无随附素材（无参考图）' : '尚未登记外部素材'}</span>
-            )}
-            {pageId && basis.hasOriginal && (
-              <p className="muted">本页已有原图，重绘时将随附上一版原图作为改版参考。</p>
             )}
           </div>
           {(basis.staleImage || basis.stalePage || (!pageId && (basis.staleImageCount > 0 || basis.stalePageCount > 0))) && (
