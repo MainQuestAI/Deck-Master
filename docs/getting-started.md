@@ -180,8 +180,10 @@ if current.parent != root or old.resolve() == current:
 if shutil.which('lsof') is None:
     raise SystemExit('需要 lsof 检查运行进程；未删除。')
 opened = subprocess.run(['lsof', '-nP', '+D', str(old)], capture_output=True, text=True, check=False)
-if opened.returncode != 1 or opened.stdout.strip() or opened.stderr.strip():
-    raise SystemExit('目录仍被进程使用，或检查不完整；未删除。')
+if opened.stderr.strip() or opened.returncode not in (0, 1):
+    raise SystemExit('lsof 检查不完整，请先排查挂载点或权限问题。未删除。')
+if opened.returncode == 0 or opened.stdout.strip():
+    raise SystemExit('目录仍被进程使用。未删除。')
 processes = subprocess.run(['ps', '-axww', '-o', 'command='], capture_output=True, text=True, check=False)
 if processes.returncode != 0 or processes.stderr.strip() or str(old) in processes.stdout:
     raise SystemExit('仍有进程引用该目录，或无法核对进程；未删除。')
