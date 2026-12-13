@@ -88,7 +88,9 @@ export PATH="$PWD/.dev-prefix/bin:$PATH"
    [样例](examples/first-run/README.md)使用合成材料。
 3. 运行 `deck serve ./first-deck` 查看草稿。打开终端打印的 `127.0.0.1` 地址。
 
-看完正文和讲稿后，可以在单页工作区选择「交给 Host」，复制指令到 Codex 制作一页原图。采用原图后，再按图制作可编辑页。
+看完正文和讲稿，打开一页，点击「交给 Host」，把交接意图选为「制作原图」。点击「写入意见并生成 Host 指令」，把指令复制到 Codex 试做样页。
+
+回到工作台查看样页。原图显示「已采用」时，直接看图并给出反馈。若新图只保存为候选，到「任务与交付」点击「比对与采用」，决定是否使用新图。满意后，再在这页的「交给 Host」中选择「按原图制作可编辑页」。
 
 `deck-master`、`deck-content`、`deck-design`、`deck-review` 共用同一份
 `references/` 和 `assets/`，都调用 `deck`。其余命令见
