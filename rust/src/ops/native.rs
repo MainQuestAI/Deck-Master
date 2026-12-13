@@ -367,22 +367,29 @@ pub(super) fn native_result(
     input["source_image"] = json!(store.file(&image.file)?.canonicalize()?);
     let work = store.root.canonicalize()?.join("work").join(id.to_string());
     std::fs::create_dir_all(&work)?;
-    // Each check keeps its own comparison, including concurrent or repeated results.
     let directory = tempfile::Builder::new()
         .prefix("native-")
-        .tempdir_in(work)?
-        .keep();
-    let mut job = json!({"page": input, "output": directory, "canvas": deck.style.canvas});
+        .tempdir_in(work)?;
+    let mut job = json!({"page": input, "output": directory.path(), "canvas": deck.style.canvas});
     if let Some(theme) = &deck.style.theme {
         job["theme"] = json!(store.file(theme)?.canonicalize()?);
     }
-    let output = crate::tools::invoke("render", &job)?;
+    let output = crate::tools::invoke("render", &job).map_err(|error| match error {
+        Error::Tool(detail) => Error::Tool(format!(
+            "{detail}\n任务 {id} 的页面 {} 未生成新候选。请在能运行 LibreOffice 的本机终端进入同一项目，用 deck run result 重新交回原计划，无需重新生图。",
+            page.id
+        )),
+        other => other,
+    })?;
     let preview = output["render_png"]
         .as_str()
         .ok_or_else(|| Error::Tool("render 缺少预览路径".into()))?;
     pack.render_png = store.add_file(&std::fs::read(preview)?, "png")?;
+    let bytes = serde_json::to_vec(&pack)?;
+    // Keep successful comparisons independent, but discard a failed render's scratch files.
+    directory.keep();
     Ok((
-        serde_json::to_vec(&pack)?,
+        bytes,
         pack.render_png,
         output["findings"].clone(),
         output["side_by_side"].clone(),
