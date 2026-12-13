@@ -86,6 +86,26 @@ def test_missing_soffice_names_the_install_and_forbids_bypass(monkeypatch):
     text = str(caught.value)
     assert 'LibreOffice' in text
     assert 'brew install --cask libreoffice' in text
+    assert 'DECK_MASTER_SOFFICE' in text
+    assert 'SVG' not in text
     assert 'compile_job' in text
     assert 'deck build' in text
     assert 'deck export pptx' in text
+
+
+def test_missing_pdftoppm_points_to_poppler_and_the_active_override(monkeypatch, tmp_path):
+    from deck_tools import doctor
+
+    missing = str(tmp_path / 'unavailable')
+    monkeypatch.setenv('DECK_MASTER_PDFTOPPM', missing)
+    monkeypatch.setattr(doctor, 'renderer_environment', lambda: None)
+    with pytest.raises(NeedsTool) as caught:
+        executable('pdftoppm')
+    report = doctor.diagnose([])
+    entry = next(item for item in report['checks'] if item['name'] == 'pdftoppm')
+    assert report['status'] == 'needs_tool'
+    assert not entry['available']
+    for message in (str(caught.value), entry['detail']):
+        assert 'pdftoppm' in message and 'DECK_MASTER_PDFTOPPM' in message
+        assert 'brew install poppler' in message and 'poppler-utils' in message
+        assert missing not in message

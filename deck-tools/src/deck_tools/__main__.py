@@ -166,7 +166,7 @@ def main():
             result = compile_job(job, preview=args.command == "check-page")
         print(json.dumps(result, ensure_ascii=False))
     except NeedsTool as exc:
-        print(f"缺少生产工具：{exc}；请安装工具或字体后重试", file=sys.stderr)
+        print(exc, file=sys.stderr)
         return 3
     except SvgError as exc:
         diagnostic = {

@@ -3,33 +3,6 @@ import os
 import sys
 from .render import NeedsTool, executable, renderer_environment, resolve_fonts
 
-TOOL_FIXES = {
-    "soffice": (
-        "缺少 LibreOffice 的 soffice。macOS：brew install --cask libreoffice；"
-        "Debian/Ubuntu：sudo apt-get install -y libreoffice-impress。"
-        "装好后重新运行 deck doctor。"
-    ),
-    "pdftoppm": (
-        "缺少 Poppler 的 pdftoppm。macOS：brew install poppler；"
-        "Debian/Ubuntu：sudo apt-get install -y poppler-utils。"
-        "装好后重新运行 deck doctor。"
-    ),
-    "pdftotext": (
-        "缺少 Poppler 的 pdftotext（用于读取 PDF 材料）。macOS：brew install poppler；"
-        "Debian/Ubuntu：sudo apt-get install -y poppler-utils。"
-        "装好后重新运行 deck doctor。"
-    ),
-    "fc-match": (
-        "缺少 Fontconfig 的 fc-match。macOS：brew install fontconfig；"
-        "Debian/Ubuntu：sudo apt-get install -y fontconfig。"
-        "装好后重新运行 deck doctor。"
-    ),
-    "rsvg-convert": (
-        "缺少 rsvg-convert。macOS：brew install librsvg；"
-        "Debian/Ubuntu：sudo apt-get install -y librsvg2-bin。"
-        "装好后重新运行 deck doctor。"
-    ),
-}
 MACOS_BREW_BUNDLE_HINT = (
     "macOS 一键补齐渲染依赖："
     "brew install librsvg poppler fontconfig && brew install --cask libreoffice"
@@ -48,8 +21,7 @@ def diagnose(fonts):
             checks.append({"name": name, "available": True, "path": executable(name)})
         except NeedsTool as exc:
             missing_tools.append(name)
-            detail = TOOL_FIXES.get(name) or str(exc)
-            checks.append({"name": name, "available": False, "detail": detail})
+            checks.append({"name": name, "available": False, "detail": str(exc)})
     try:
         env = renderer_environment()
         fc_entry = {"name": "renderer_fontconfig", "available": True}

@@ -28,27 +28,34 @@ class RendererError(RuntimeError):
     pass
 
 
-def missing_tool_message(name):
-    env_name = "DECK_MASTER_" + name.upper().replace("-", "_")
-    if name == "soffice":
-        return (
-            "缺少 LibreOffice 的 soffice，SVG 交回的预览和回读无法继续。"
-            "macOS：brew install --cask libreoffice；"
-            "Debian/Ubuntu：sudo apt-get install -y libreoffice；"
-            "装好后确认 soffice --version 可以运行。"
-            f"也可以把 soffice 的路径写入 {env_name}。"
-            "不要改调 compile_job，也不要手写 PPTX 绕过 deck build 和 deck export pptx。"
-            "装好后重试失败的命令，仍失败就停下来报告。"
-        )
-    return f"{name} unavailable; configure {env_name}"
+TOOL_PACKAGES = {
+    "soffice": ("LibreOffice", "--cask libreoffice", "libreoffice-impress"),
+    "pdftoppm": ("Poppler", "poppler", "poppler-utils"),
+    "pdftotext": ("Poppler", "poppler", "poppler-utils"),
+    "fc-match": ("Fontconfig", "fontconfig", "fontconfig"),
+    "rsvg-convert": ("librsvg", "librsvg", "librsvg2-bin"),
+}
 
 
 def executable(name):
-    configured = os.environ.get("DECK_MASTER_" + name.upper().replace("-", "_"))
+    env_name = "DECK_MASTER_" + name.upper().replace("-", "_")
+    configured = os.environ.get(env_name)
     path = shutil.which(configured or name)
-    if not path:
-        raise NeedsTool(missing_tool_message(name))
-    return path
+    if path:
+        return path
+    if configured:
+        detail = f"请把 {env_name} 改为有效路径，或取消该设置后从 PATH 查找 {name}。"
+    else:
+        detail = f"请检查 PATH 或用 {env_name} 指定路径。"
+    if name in TOOL_PACKAGES:
+        package, brew, apt = TOOL_PACKAGES[name]
+        detail += (
+            f"如需安装 {package}，macOS 可运行 brew install {brew}，"
+            f"Debian/Ubuntu 可运行 sudo apt-get install -y {apt}。"
+        )
+    if name == "soffice":
+        detail += "恢复后重试原命令，不要用 compile_job 或手写 PPTX 代替 deck build 和 deck export pptx。"
+    raise NeedsTool(f"找不到 {name}。{detail}")
 
 
 def run(args, *, timeout=120, **kwargs):
@@ -89,7 +96,7 @@ def resolve_fonts(pages):
             query = name + (':style=Bold' if shape['bold'] else '')
             parts = run([executable('fc-match'), '-f', '%{family}\n%{file}\n%{index}', query]).stdout.decode().split('\n', 2)
             if len(parts) < 2 or not _family_matches(name, parts[0]):
-                raise NeedsTool(f'font {name} unavailable; explicitly choose an installed font in design and SVG')
+                raise NeedsTool(f'找不到字体 {name}。请安装字体或改用已安装的字体。')
             index = int(parts[2].strip()) if len(parts) == 3 and parts[2].strip().isdigit() else 0
             fonts[key] = FontPath(parts[1], index)
     return fonts
