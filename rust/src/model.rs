@@ -214,7 +214,70 @@ fn collect_content_ids(value: &Value, ids: &mut HashSet<String>) {
     }
 }
 
+fn column_index(columns: &[String], index: usize, reference: &str) -> Option<usize> {
+    if reference.is_empty() || columns.get(index).is_some_and(|id| id == reference) {
+        return (index < columns.len()).then_some(index);
+    }
+    let mut matches = columns
+        .iter()
+        .enumerate()
+        .filter(|(_, id)| *id == reference);
+    let (position, _) = matches.next()?;
+    matches.next().is_none().then_some(position)
+}
+
 impl Content {
+    pub(crate) fn validate_table_edits(
+        &self,
+        page: &str,
+        before: Option<&Content>,
+    ) -> crate::error::Result<()> {
+        let mut retained = HashSet::new();
+        for (block_index, block) in self.body_blocks.iter().enumerate() {
+            let Block::Table { columns, rows, .. } = block else {
+                continue;
+            };
+            if let Some(old) = before
+                && old
+                    .body_blocks
+                    .iter()
+                    .enumerate()
+                    .any(|(i, prior)| prior == block && retained.insert(i))
+            {
+                continue;
+            }
+            // Check submitted references before an auto-generated ID can mask a typo.
+            let ids: Vec<_> = columns.iter().map(|column| column.id.clone()).collect();
+            for (row_index, row) in rows.iter().enumerate() {
+                let mut occupied = HashSet::new();
+                for (index, cell) in row.cells.iter().enumerate() {
+                    let location = || {
+                        format!(
+                            "页面 {page} 正文块 {} 第 {} 行第 {} 个单元格",
+                            block_index + 1,
+                            row_index + 1,
+                            index + 1
+                        )
+                    };
+                    let column = column_index(&ids, index, &cell.column_id).ok_or_else(|| {
+                        crate::error::Error::Input(format!(
+                            "{}无法确定对应列，请核对 column_id 和列数",
+                            location()
+                        ))
+                    })?;
+                    if !occupied.insert(column) {
+                        return Err(crate::error::Error::Input(format!(
+                            "{}重复指向第 {} 列，请核对 column_id",
+                            location(),
+                            column + 1
+                        )));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn collect_ids(&self) -> crate::error::Result<HashSet<String>> {
         let mut ids = HashSet::new();
         collect_content_ids(&serde_json::to_value(self)?, &mut ids);
@@ -265,15 +328,8 @@ impl Content {
                         assign(&mut row.id, &mut seen, &reserved, &mut next);
                         for (index, cell) in row.cells.iter_mut().enumerate() {
                             assign(&mut cell.id, &mut seen, &reserved, &mut next);
-                            let position = if cell.column_id.is_empty()
-                                || original.get(index) == Some(&cell.column_id)
-                            {
-                                Some(index)
-                            } else {
-                                original.iter().position(|id| id == &cell.column_id)
-                            };
-                            if let Some(column) = position.and_then(|i| columns.get(i)) {
-                                cell.column_id = column.id.clone();
+                            if let Some(i) = column_index(&original, index, &cell.column_id) {
+                                cell.column_id = columns[i].id.clone();
                             }
                         }
                     }
