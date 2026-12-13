@@ -81,11 +81,11 @@ deck --project "$DECK_PROJECT" review list [--status open|resolved] [--page p3] 
 deck --project "$DECK_PROJECT" review get <记录ID>
 deck --project "$DECK_PROJECT" review add --method self_check|other_model|human [--page p3] '意见内容'
 deck --project "$DECK_PROJECT" review resolve <记录ID>
-deck --project "$DECK_PROJECT" review add --record content_review --method self_check --checks <checks.json> '简短说明'
+deck --project "$DECK_PROJECT" review add --record content_review --base <version> --method self_check --checks <checks.json> '简短说明'
 ```
 
 - `--method` 必填且如实填写（当前 Host 始终为 `self_check`，另一模型为 `other_model`，真人为 `human`）。
-- 交付或导出前须用 `deck get` 通读最终页并记录整稿 `content_review`（六项口径见 [method-review.md](method-review.md#出稿审稿六项)），改稿后重记；无记录导出不阻断，但状态标 `unreviewed`。导出后须打开检查实际成品，不用当前稿或缩略图替代。
+- 交付或导出前须用 `deck get` 通读最终页，以这次读取的 `version` 作为 `--base` 记录整稿 `content_review`（六项口径见 [method-review.md](method-review.md#出稿审稿六项)），改稿后重记；无记录导出不阻断，但状态标 `unreviewed`。导出后须打开检查实际成品，不用当前稿或缩略图替代。
 
 ## 辅助工具
 

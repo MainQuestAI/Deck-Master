@@ -266,6 +266,7 @@ fn review_method(method: &str) -> Result<()> {
 
 pub fn review_add_content(
     project: &Path,
+    base: i64,
     text: &str,
     reviewer: &str,
     method: &str,
@@ -282,12 +283,12 @@ pub fn review_add_content(
         )));
     }
     let checks = load_checks(checks_path)?;
-    let snapshot = store::current(&tx)?;
-    let snapshot_json = review_snapshot(snapshot.version, &snapshot.deck)?;
+    let reviewed = store::load(&tx, base)?;
+    let snapshot_json = review_snapshot(base, &reviewed)?;
     tx.execute(
         "INSERT INTO reviews(version_id,page_id,reviewer,method,text,record_kind,snapshot_json,checks_json) VALUES (?,NULL,?,?,?,'content_review',?,?)",
         params![
-            snapshot.version,
+            base,
             reviewer,
             method,
             text,
@@ -344,7 +345,7 @@ pub(super) fn content_review_status(
     }
     let row: Option<(String, Option<String>)> = connection
         .query_row(
-            "SELECT method, snapshot_json FROM reviews WHERE record_kind='content_review' AND version_id<=? ORDER BY id DESC LIMIT 1",
+            "SELECT method, snapshot_json FROM reviews WHERE record_kind='content_review' AND version_id<=? ORDER BY version_id DESC, id DESC LIMIT 1",
             [version],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -382,11 +383,12 @@ pub(super) fn content_review_status(
             unreviewed_pages.push(page.id.clone());
         }
     }
-    // Old records without framing can use their immutable source version.
-    let frame_differs = match &snapshot.framing {
-        None => frame_value(&recorded_deck) != frame_value(deck),
-        Some(value) => value != &frame_value(deck),
-    };
+    // The immutable source also covers thesis, which is absent from stored frames.
+    let frame_differs = recorded_deck.framing.thesis != deck.framing.thesis
+        || match &snapshot.framing {
+            None => frame_value(&recorded_deck) != frame_value(deck),
+            Some(value) => value != &frame_value(deck),
+        };
     let status = if unreviewed_pages.is_empty() && !frame_differs && !order_differs {
         "reviewed"
     } else {

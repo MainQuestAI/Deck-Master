@@ -44,4 +44,4 @@ description: 用 Rust deck 只做内容。可独立完成策划、按既定方�
 
 交给设计的是主张、页序，以及每页阅读任务、按页职责写的标题、构图句和按结构组织的完整正文（表达关系见 [content-to-visual.md](references/content-to-visual.md)），不交缩略提示词；缺任一项先补写，不调用 `run start image`。设计发现须改正文时退回本入口在原范围修改。
 
-交付可读稿或 `export md` 前，须用 `deck get` 通读最终页并按 [出稿审稿六项](references/method-review.md#出稿审稿六项) 执行 `deck review add --record content_review`，再导出并实际打开阅读导出文件；稿件改动后须重记。
+交付可读稿或 `export md` 前，须用 `deck get` 通读最终页并按 [出稿审稿六项](references/method-review.md#出稿审稿六项) 执行 `deck review add --record content_review --base <version>`，再导出并实际打开阅读导出文件；稿件改动后须重记。

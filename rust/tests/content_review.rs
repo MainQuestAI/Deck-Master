@@ -90,7 +90,7 @@ fn write_checks(path: &Path, checks: &Value) -> std::path::PathBuf {
 
 fn record(path: &Path, method: &str, text: &str) -> ops::Review {
     let file = write_checks(path, &six_checks());
-    ops::review_add_content(path, text, "author", method, &file).unwrap()
+    ops::review_add_content(path, current(path).version, text, "author", method, &file).unwrap()
 }
 
 fn status_of(path: &Path) -> Value {
@@ -198,7 +198,7 @@ fn storyline_change_is_stale_with_an_empty_page_list() {
 }
 
 #[test]
-fn frame_fields_stale_and_thesis_preview_and_version_do_not() {
+fn frame_fields_and_thesis_stale_but_pillars_and_previews_do_not() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path();
     setup(path);
@@ -240,6 +240,12 @@ fn frame_fields_stale_and_thesis_preview_and_version_do_not() {
     let bound = current(path).version;
     put_framing(path, |framing| {
         framing["thesis"] = json!("另一主张");
+    });
+    assert_eq!(status_of(path)["status"], "stale");
+    assert_eq!(status_of(path)["unreviewed_pages"], json!([]));
+    assert_eq!(status_of(path)["version_id"], bound);
+    let bound = record(path, "self_check", "已重新核对主张").version_id;
+    put_framing(path, |framing| {
         framing["pillars"] = json!([{"title": "另一支柱", "points": ["两点"]}]);
     });
     assert_eq!(status_of(path)["status"], "reviewed");
@@ -462,7 +468,7 @@ fn latest_content_review_binds_and_an_older_one_does_not() {
 fn v6_content_review_is_rejected_without_upgrade_or_insert() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path();
-    setup(path);
+    let version = setup(path);
     let store = Store::open(path).unwrap();
     store
         .connection
@@ -487,7 +493,7 @@ fn v6_content_review_is_rejected_without_upgrade_or_insert() {
     drop(store);
     let file = write_checks(path, &six_checks());
     let message = input_text(ops::review_add_content(
-        path, "说明", "author", "human", &file,
+        path, version, "说明", "author", "human", &file,
     ));
     assert!(message.contains("deck put"), "{message}");
     assert_eq!(user_version(path), 6);
@@ -509,7 +515,7 @@ fn bad_checks_write_nothing_and_comments_stay_separate() {
     missing.as_array_mut().unwrap().pop();
     let file = write_checks(path, &missing);
     let message = input_text(ops::review_add_content(
-        path, "说明", "author", "human", &file,
+        path, version, "说明", "author", "human", &file,
     ));
     assert!(message.contains("final_pages_viewed"), "{message}");
     assert_eq!(review_count(path), 0);
@@ -518,7 +524,7 @@ fn bad_checks_write_nothing_and_comments_stay_separate() {
     checks.as_array_mut().unwrap()[0]["conclusion"] = json!("  ");
     let file = write_checks(path, &checks);
     assert!(matches!(
-        ops::review_add_content(path, "说明", "author", "human", &file),
+        ops::review_add_content(path, version, "说明", "author", "human", &file),
         Err(Error::Input(_))
     ));
     assert_eq!(review_count(path), 0);
@@ -531,7 +537,8 @@ fn bad_checks_write_nothing_and_comments_stay_separate() {
         "pages": []
     }));
     let file = write_checks(path, &checks);
-    let saved = ops::review_add_content(path, "说明", "author", "self_check", &file).unwrap();
+    let saved =
+        ops::review_add_content(path, version, "说明", "author", "self_check", &file).unwrap();
     assert_eq!(saved.page_id, None);
     let stored: Value = serde_json::from_str(
         &Store::open(path)
@@ -557,6 +564,51 @@ fn bad_checks_write_nothing_and_comments_stay_separate() {
     ops::review_resolve(path, comment.id).unwrap();
     assert_eq!(ops::show(path).unwrap()["open_reviews_total"], 0);
     assert_eq!(current(path).version, version);
+}
+
+#[test]
+fn delayed_review_binds_the_read_version_and_cannot_replace_a_newer_review() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    let read = setup(path);
+    let file = write_checks(path, &six_checks());
+    let submit = |base: i64| {
+        Command::new(env!("CARGO_BIN_EXE_deck"))
+            .arg("--project")
+            .arg(path)
+            .args([
+                "review",
+                "add",
+                "--record",
+                "content_review",
+                "--method",
+                "self_check",
+                "--base",
+                &base.to_string(),
+                "--checks",
+            ])
+            .arg(&file)
+            .output()
+            .unwrap()
+    };
+    put_pages(path, json!({"pages":[{"id":"a","notes":"新讲稿"}]}));
+    let result = submit(read);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let saved: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(saved["version_id"], read);
+    assert_eq!(saved["snapshot"]["version_id"], read);
+    assert_eq!(status_of(path)["status"], "stale");
+    assert_eq!(status_of(path)["unreviewed_pages"], json!(["a"]));
+    let newer = record(path, "other_model", "核过新讲稿");
+    assert!(submit(read).status.success());
+    assert_eq!(status_of(path)["version_id"], newer.version_id);
+    assert_eq!(status_of(path)["methods"], json!(["other_model"]));
+    assert_eq!(submit(999).status.code(), Some(2));
+    assert_eq!(review_count(path), 3);
 }
 
 #[test]
@@ -598,11 +650,25 @@ fn cli_accepts_content_review_and_rejects_a_page_or_checks_on_a_comment() {
     ]);
     assert_eq!(paged.status.code(), Some(2));
     assert_eq!(review_count(path), 0);
+    let no_base = run(&[
+        "review",
+        "add",
+        "--record",
+        "content_review",
+        "--method",
+        "self_check",
+        "--checks",
+        file.to_str().unwrap(),
+    ]);
+    assert_eq!(no_base.status.code(), Some(2));
+    assert_eq!(review_count(path), 0);
     let added = run(&[
         "review",
         "add",
         "--record",
         "content_review",
+        "--base",
+        &current(path).version.to_string(),
         "--method",
         "self_check",
         "--checks",

@@ -18,7 +18,8 @@ Deck Master does not embed an LLM, ImageGen provider, or agent loop. Any externa
    - `deck --project <DIR> put --base <version> <patch.json>` (partial patch; only changed units/pages)
    - Always pass the exact `version` from the latest read as `--base`.
 3. **Content review**:
-   - `deck --project <DIR> review add --record content_review --method self_check|other_model --checks <checks.json> ["<summary>"]`
+   - `deck --project <DIR> review add --record content_review --base <version> --method self_check|other_model --checks <checks.json> ["<summary>"]`
+   - Use the version returned by the full `deck get` you reviewed. A delayed review belongs to that version, even when a newer draft exists.
    - Check author feedback via `deck --project <DIR> review list`; mark handled with `deck --project <DIR> review resolve <id>`.
 4. **Visual production (`image` / `svg` / `native`)**:
    - Start a tracked run: `deck --project <DIR> run start <kind> --pages <p1,p2> [--max-calls N]`

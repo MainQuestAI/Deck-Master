@@ -28,7 +28,7 @@ Review 保持只读，提供具体 findings 与修改建议，实际修稿按既
 
 ## 出稿审稿六项
 
-交付或执行 `export md`、`build`、`export pptx` 前，须先用 `deck get` 通读最终页（`content`、`argument`、`notes`、`purpose`、`layout`；`show` 只作总览），已有预览时实际打开检查，再执行 `deck review add --record content_review --method <真实方式> --checks <checks.json>`（命令见 [commands.md](commands.md#意见与出稿审稿)）。
+交付或执行 `export md`、`build`、`export pptx` 前，须先用 `deck get` 通读最终页（`content`、`argument`、`notes`、`purpose`、`layout`；`show` 只作总览），已有预览时实际打开检查，再执行 `deck review add --record content_review --base <version> --method <真实方式> --checks <checks.json>`（命令见 [commands.md](commands.md#意见与出稿审稿)）。
 
 `checks.json` 为 JSON 数组，每项含 `id`、`conclusion`（本次阅读的实际结论）与 `pages`（相关页 id 列表），须带齐以下六项：
 
@@ -39,7 +39,7 @@ Review 保持只读，提供具体 findings 与修改建议，实际修稿按既
 5. `no_internal_notes`：按材料里标明不给读者的每一条内部条目，逐条对照读者可见文字与讲稿，确认其实质（包括改写或弱化复述）未泄露；与硬性缺口的边界见 [page-writing.md](page-writing.md#硬性缺口与内部条目)。
 6. `final_pages_viewed`：记录本次实际看过的最终页。
 
-程序自动记录当时的版本、页修订与框架，不手填，也不据此阻断导出（缺记录时状态标 `unreviewed`，稿件改动后变为 `stale`，交付前须重记）。可用 `deck review list --record content_review` 与 `deck review get <ID>` 读回。
+把通读最终页时 `deck get` 返回的 `version` 原样传给 `--base`。不要另取最新版本号。记录会留在实际读过的稿件上。主张或页面内容已变时须复审，旧记录不阻断导出。可用 `deck review list --record content_review` 与 `deck review get <ID>` 读回。
 
 ## 内容、主视觉与成品
 

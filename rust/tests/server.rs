@@ -1964,7 +1964,8 @@ fn http_reads_content_review_details_without_mixing_opinions() {
     ]);
     let file = path.join("checks.json");
     std::fs::write(&file, checks.to_string()).unwrap();
-    let saved = ops::review_add_content(path, "复审看证据", "Host", "self_check", &file).unwrap();
+    let saved =
+        ops::review_add_content(path, 1, "复审看证据", "Host", "self_check", &file).unwrap();
     let service = Service::start(path);
     let listed = service.request("GET", "/api/reviews?record=content_review", &[], "");
     assert_eq!(listed.status, 200);
