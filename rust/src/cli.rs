@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 const PUT_HELP: &str = r#"提交 brief、framing、style 或 pages[].content 会替换对应的完整单元。只改标题时，先用 get --pages 读取该页，保留其余正文再提交。
 新增页时同时提交完整 order 和新增页。kind 可选 judgment、explanation、reference、teaching。判断页的每条证据只用 ref 写出处或用 gap 写待补项，分别列出。
+段落用 text 写正文。列表用 items 写各项，和 labels、callouts、footnotes 一样，每项都是带 text 的对象。
 
 以下示例只适用于新建的空作品。把 JSON 保存为 patch.json，按 deck get 返回的版本执行 deck put --base <版本> patch.json。
 {
