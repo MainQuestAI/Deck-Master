@@ -598,6 +598,18 @@ fn handle_request(project: &Path, port: u16, mut request: Request) {
         {
             response.add_header(header("Content-Security-Policy", "frame-ancestors 'none'")?);
         }
+        if response
+            .headers()
+            .iter()
+            .any(|h| h.field.equiv("Content-Type") && h.value.as_str().starts_with("image/"))
+        {
+            // tiny_http 0.12 can queue a gallery connection behind idle keep-alives.
+            // It filters Connection headers. A non-persistent HTTP/1.0 image response
+            // lets the browser release a reader as soon as the transfer finishes.
+            let mut writer = request.into_writer();
+            response.raw_print(&mut writer, tiny_http::HTTPVersion(1, 0), &[], false, None)?;
+            return writer.flush().map_err(Error::Io);
+        }
         request.respond(response).map_err(Error::Io)
     }) {
         Ok(()) => {}

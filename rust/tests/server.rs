@@ -2104,6 +2104,42 @@ fn http_errors_use_structured_schema_hide_cli_syntax_and_map_busy_and_corrupt() 
 }
 
 #[test]
+fn gallery_image_finishes_without_reserving_a_persistent_connection() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, String::new()).unwrap();
+    let image = br#"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"/>"#;
+    let name = Store::open(path).unwrap().add_file(image, "svg").unwrap();
+    let service = Service::start(path);
+    let mut socket = TcpStream::connect(service.address).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    write!(
+        socket,
+        "GET /api/files/{} HTTP/1.1\r\nHost: {}\r\nConnection: keep-alive\r\n\r\n",
+        &name[..64],
+        service.address
+    )
+    .unwrap();
+
+    let mut reader = BufReader::new(socket);
+    let mut lines = reader.by_ref().lines().map(Result::unwrap);
+    let status = lines.next().unwrap();
+    assert_eq!(status.split_whitespace().nth(1), Some("200"));
+    let headers: Vec<_> = lines.take_while(|line| !line.is_empty()).collect();
+    let has = |value: &str| headers.iter().any(|line| line.eq_ignore_ascii_case(value));
+    assert!(
+        has("Connection: close")
+            || (status.starts_with("HTTP/1.0 ") && !has("Connection: keep-alive"))
+    );
+    assert!(has(&format!("Content-Length: {}", image.len())));
+    let mut received = vec![0; image.len()];
+    reader.read_exact(&mut received).unwrap();
+    assert_eq!(received, image);
+}
+
+#[test]
 fn deck_polling_supports_etag_304_pagination_and_immutable_file_cache() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path();
