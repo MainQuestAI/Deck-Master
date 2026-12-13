@@ -108,7 +108,10 @@ processes.
 For development, use an independent prefix and this worktree's Python:
 
 ```bash
+uv venv --python 3.12 --seed .venv
+.venv/bin/python -m pip install -e "./deck-tools[dev]"
 export DECK_TOOLS_PYTHON="$PWD/.venv/bin/python"
+(cd frontend && npm ci && npm test && npm run build)
 cargo install --path rust --root "$PWD/.dev-prefix"
 export PATH="$PWD/.dev-prefix/bin:$PATH"
 ```
@@ -194,12 +197,15 @@ print('已清理单个确认的历史安装目录：', old)
 PY
 ```
 
+## Export checks
+
+The CLI and `GET /api/export/md` check Markdown for local paths (including UNC
+paths), credential patterns and invalid link targets. If a check fails, edit
+the affected text before exporting again. The CLI returns exit code 2 and the
+API returns HTTP 400.
+
 ## Known limitations
 
-- UNC paths (`\\server\share`) are not covered by local-path sanitization in
-  `deck-tools`.
-- `GET /api/export/md` does not run the credential check used on exported
-  PPTX slide text.
 - After `deck build`, `stale_pages` can still list pages whose SVG or native
   basis differs from the current content, purpose, layout, image file, or style
   (including `imported`). That does not mean the PPTX is out of date.
