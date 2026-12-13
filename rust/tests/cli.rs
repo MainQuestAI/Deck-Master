@@ -11,6 +11,38 @@ fn command(path: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+#[test]
+fn put_help_example_saves_a_new_project_and_can_start_production() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    let output = command(path, &["put", "--help"]);
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).unwrap();
+    let start = help.find("\n{").unwrap();
+    let end = help.rfind('}').unwrap();
+    let file = path.join("patch.json");
+    std::fs::write(&file, &help[start..=end]).unwrap();
+    let created = output_json(command(path, &["new"]));
+    let saved = output_json(command(
+        path,
+        &[
+            "put",
+            "--base",
+            &created["version"].to_string(),
+            file.to_str().unwrap(),
+        ],
+    ));
+    let ids = saved["deck"]["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|page| page["id"].as_str().unwrap())
+        .collect::<Vec<_>>()
+        .join(",");
+    let started = output_json(command(path, &["run", "start", "image", "--pages", &ids]));
+    assert_eq!(started["runs"][0]["pages"].as_array().unwrap().len(), 2);
+}
+
 fn put_frame(path: &Path, base: &str, title: &str) {
     let file = path.join(format!("frame-{base}.json"));
     std::fs::write(
