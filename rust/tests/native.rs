@@ -469,6 +469,53 @@ fn attach_originals(path: &Path, pages: &[&str]) {
 }
 
 #[test]
+#[ignore = "needs soffice; runs in the render job"]
+fn failed_native_retry_keeps_only_the_previous_candidate_and_its_comparison() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, String::new()).unwrap();
+    edit(
+        path,
+        json!({"order":["step"],"pages":[{"id":"step","content":{"title":"Step"}}]}),
+    );
+    attach_originals(path, &["step"]);
+    let run = cli(path, &["run", "start", "native", "--pages", "step"]);
+    let id = run["runs"][0]["id"].to_string();
+    let work = Path::new(run["runs"][0]["pages"][0]["work"].as_str().unwrap());
+    let plan = work.join("plan.json");
+    let content = json!({"schema":"deck.native_plan.v1", "page":"step",
+    "canvas_px":{"w":800,"h":450},"background":"FFFFFF","ops":[
+        {"op":"text","text":"Step","atom_id":"atom:step:title","bbox":[20,20,700,70],"size":32}
+    ]});
+    std::fs::write(&plan, content.to_string()).unwrap();
+    let args = ["run", "result", &id, "step", plan.to_str().unwrap()];
+    let previous = cli(path, &args);
+    let comparison = Path::new(previous["side_by_side"].as_str().unwrap());
+    let files = || {
+        std::fs::read_dir(work.parent().unwrap())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let before = files();
+    let failed = Command::new(env!("CARGO_BIN_EXE_deck"))
+        .arg("--project")
+        .arg(path)
+        .args(args)
+        .env("DECK_MASTER_SOFFICE", "false")
+        .output()
+        .unwrap();
+    assert_eq!(failed.status.code(), Some(4));
+    assert_eq!(files(), before);
+    assert!(comparison.is_file());
+    assert_eq!(std::fs::read_to_string(&plan).unwrap(), content.to_string());
+    let current = cli(path, &["run", "show", &id]);
+    let page = &current["runs"][0]["pages"][0];
+    assert_eq!(page["status"], "unadopted");
+    assert_eq!(page["result_file"], previous["file"]);
+}
+
+#[test]
 fn native_start_reports_only_missing_targets_without_reserving_a_run() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path();

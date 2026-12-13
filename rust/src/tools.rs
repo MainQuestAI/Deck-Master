@@ -138,6 +138,7 @@ pub fn invoke(command: &str, value: &Value) -> Result<Value> {
             _ if detail.contains("No module named deck_tools") => Error::NeedsTool(
                 "当前解释器没有 deck-tools；请在 DECK_TOOLS_PYTHON 对应环境安装 deck-tools".into(),
             ),
+            Some(4) if !detail.is_empty() => Error::Tool(format!("{command}：{detail}")),
             _ => Error::Tool(format!("{command}：{detail}；请修复工具后重试")),
         });
     }
