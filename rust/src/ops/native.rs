@@ -387,7 +387,7 @@ pub(super) fn native_result(
     pack.render_png = store.add_file(&std::fs::read(preview)?, "png")?;
     let bytes = serde_json::to_vec(&pack)?;
     // Keep successful comparisons independent, but discard a failed render's scratch files.
-    directory.keep();
+    let _ = directory.keep();
     Ok((
         bytes,
         pack.render_png,
