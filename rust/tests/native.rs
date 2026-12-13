@@ -254,13 +254,22 @@ fn native_candidates_require_a_conclusion_then_build_export_use_adopted_packs_an
     assert_eq!(result["adopted"], false);
     assert_eq!(result["run"]["runs"][0]["pages"][0]["status"], "unadopted");
     assert_eq!(result["findings"], json!({"page":"p1", "atoms":2}));
-    assert!(Path::new(result["side_by_side"].as_str().unwrap()).is_file());
+    let comparison = Path::new(result["side_by_side"].as_str().unwrap());
+    assert!(comparison.is_file());
+    assert!(!comparison.with_file_name("page.pptx").exists());
+    assert!(!comparison.with_file_name("render.png").exists());
     let store = Store::open(path).unwrap();
     let candidate = result["file"].as_str().unwrap();
     assert!(candidate.ends_with(".native.json"));
     let candidate_bytes = std::fs::read(store.file(candidate).unwrap()).unwrap();
     let pack: Value = serde_json::from_slice(&candidate_bytes).unwrap();
     assert_eq!(pack["note"], "");
+    assert!(
+        store
+            .file(pack["render_png"].as_str().unwrap())
+            .unwrap()
+            .is_file()
+    );
     assert_eq!(pack["assets"].as_array().unwrap().len(), 1);
     for field in ["file", "sha256"] {
         assert!(pack["assets"][0][field].is_string());
