@@ -284,7 +284,7 @@ function WorkspaceProvider({ children, initialWorkspace, onWorkspaceChange }) {
         intent: 'fill_content',
         note: '',
         instruction: '',
-        copied: false,
+        copyStatus: '',
         ...(prev[scope] || {}),
         ...patch,
       },

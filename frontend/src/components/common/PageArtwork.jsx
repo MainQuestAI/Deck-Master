@@ -19,8 +19,9 @@ export default function PageArtwork({ page, layer }) {
         ? '可编辑页预览'
         : 'SVG 预览';
   const url = fileUrl(reference);
+  const intent = layer === 'original' || !page.image?.file ? 'redraw_image' : 'rebuild_editable';
   return <div className="s4-artwork">
     {stale && <p><span className="badge warn">{layerLabel}依据已变</span></p>}
-    {url ? failed === url ? <div className="s4-empty" role="alert"><p>附件加载失败，请检查本地服务后重试</p><button className="button" onClick={() => setFailed(null)}>重新加载附件</button></div> : <img src={url} alt={`${page.content.title || '页面'}${layerLabel}`} onError={() => setFailed(url)} /> : <div className="s4-empty"><p>尚无{layerLabel}</p><button className="button" onClick={() => openHostHandoff(page.id, layer === 'original' ? 'redraw_image' : 'rebuild_editable')}>进入制作</button></div>}
+    {url ? failed === url ? <div className="s4-empty" role="alert"><p>附件加载失败，请检查本地服务后重试</p><button className="button" onClick={() => setFailed(null)}>重新加载附件</button></div> : <img src={url} alt={`${page.content.title || '页面'}${layerLabel}`} onError={() => setFailed(url)} /> : <div className="s4-empty"><p>尚无{layerLabel}</p><button className="button" onClick={() => openHostHandoff(page.id, intent)}>进入制作</button></div>}
   </div>;
 }
