@@ -710,8 +710,20 @@ test('Host handoff displays current visual basis matching style, theme, scoped a
   await click('交给 Host', p1Handoff);
   const p1Basis = p1Handoff.querySelector('section[aria-label="当前视觉方向依据"]');
   assert.ok(p1Basis);
-  assert.ok(p1Basis.textContent.includes('brand-logo'));
+  const attachments = () => Array.from(p1Handoff.querySelectorAll('.visual-basis-panel li'), item => item.textContent);
+  assert.equal(attachments().length, 2);
+  assert.ok(attachments()[0].includes('brand-logo'));
   assert.equal(p1Basis.textContent.includes('p2-diagram'), false);
-  assert.ok(p1Basis.textContent.includes('上一版原图'));
   assert.ok(p1Basis.textContent.includes('本页原图制作依据已变'));
+
+  // Removing the global asset leaves the original as the sole attachment.
+  const original = attachments()[1];
+  payload.deck.style.assets.shift();
+  payload.version++;
+  await poll(t);
+  assert.deepEqual(attachments(), [original]);
+  payload.deck.pages[0].image = null;
+  payload.version++;
+  await poll(t);
+  assert.deepEqual(attachments(), []);
 });
