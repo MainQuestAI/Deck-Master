@@ -451,7 +451,9 @@ function WorkspaceProvider({ children, initialWorkspace, onWorkspaceChange }) {
   const build = () => perform('build', async () => {
     const result = await api.buildDeck(undefined, requestScope());
     setDownloadSnapshot({ kind: 'build', status: result });
-    setToast('PPTX 已构建，可下载');
+    setToast(result.findings?.status === 'fail'
+      ? 'PPTX 已生成，回读发现问题。请核对后再交付'
+      : 'PPTX 已构建，可下载');
     await reload();
   });
   const download = (format) => perform(`export-${format}`, async () => {
@@ -463,7 +465,9 @@ function WorkspaceProvider({ children, initialWorkspace, onWorkspaceChange }) {
     link.download = result.filename;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setToast('已开始下载');
+    setToast(result.status?.findings?.status === 'fail'
+      ? '已开始下载，文件仍有回读问题'
+      : '已开始下载');
   });
   const restoreSavedDrafts = () => {
     if (!pendingDraftRecovery) return;
