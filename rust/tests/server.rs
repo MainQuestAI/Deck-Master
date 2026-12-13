@@ -1885,6 +1885,11 @@ fn candidate_only_native_build_fails_with_missing_pages_and_no_build_record() {
         1,
         json!({"order":["p1"],"pages":[{"id":"p1"}]}),
     );
+    let png = Command::new(std::env::var_os("DECK_TOOLS_PYTHON").unwrap())
+        .args(["-c", "from PIL import Image; import sys; Image.new('RGB',(12,8),'navy').save(sys.stdout.buffer, format='PNG')"])
+        .output().unwrap();
+    assert!(png.status.success());
+    ops::page_image_upload(temp.path(), "p1", &png.stdout, "image/png").unwrap();
     let run = run_start(temp.path(), "native", &["p1".into()], None).unwrap()["runs"][0]["id"]
         .as_i64()
         .unwrap();

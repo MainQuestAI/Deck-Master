@@ -108,6 +108,13 @@ fn native_run_page_ordinal(
         })
 }
 
+fn source_image(page: &Page, run_id: i64) -> Result<&crate::model::Artifact> {
+    page.image.as_ref().ok_or_else(|| Error::Input(format!(
+        "任务 {run_id} 的页面 {} 启动时缺少已采用的原图。请补齐原图，取消仍在进行的旧任务后重新启动还原。",
+        page.id
+    )))
+}
+
 pub fn run_crop(
     project: &Path,
     run_id: i64,
@@ -125,10 +132,7 @@ pub fn run_crop(
         .deck
         .page(page_id)
         .ok_or_else(|| Error::Input(format!("页面 {page_id} 不存在")))?;
-    let image = page
-        .image
-        .as_ref()
-        .ok_or_else(|| Error::Input("本页没有已采用的原图；请先交回并采用原图".into()))?;
+    let image = source_image(page, run_id)?;
     let source_image = store.file(&image.file)?.canonicalize()?;
     let work_dir = store
         .root
@@ -359,10 +363,7 @@ pub(super) fn native_result(
         note: String::new(),
     };
     native_plan_path(store, &pack, &path)?;
-    let image = page
-        .image
-        .as_ref()
-        .ok_or_else(|| Error::Input("本页没有已采用的原图；请先交回并采用原图".into()))?;
+    let image = source_image(page, id)?;
     input["source_image"] = json!(store.file(&image.file)?.canonicalize()?);
     let work = store.root.canonicalize()?.join("work").join(id.to_string());
     std::fs::create_dir_all(&work)?;
