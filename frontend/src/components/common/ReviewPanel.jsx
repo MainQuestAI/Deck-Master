@@ -11,11 +11,17 @@ export default function ReviewPanel({ pageId }) {
   const saving = busy[`review-add-${scope}`];
   return <section id={pageId ? 'page-reviews' : 'deck-reviews'} className="s4-panel">
     <h2>{pageId ? '本页意见' : '整稿意见'}（{reviews.length} 条待处理）</h2>
-    {reviews.length ? <ul className="s5-reviews">{reviews.map(review => <li key={review.id}>
-      <p className="muted">{methods[review.method] || review.method} · 版本 {review.version_id}</p>
-      <p className="s4-reading">{review.text}</p>
-      <button className="button tiny" disabled={busy[`review-resolve-${review.id}`]} onClick={() => resolveReview(review.id)}>标记已处理</button>
-    </li>)}</ul> : <p className="muted">暂无待处理意见</p>}
+    {reviews.length ? <ul className="s5-reviews">{reviews.map(review => {
+      const reviewer = review.reviewer?.trim();
+      return <li key={review.id}>
+        <p className="muted s4-wrap">
+          {methods[review.method] || review.method} · 版本 {review.version_id}
+          {reviewer && reviewer !== 'author' && <> · 署名 <bdi>{reviewer}</bdi></>}
+        </p>
+        <p className="s4-reading">{review.text}</p>
+        <button className="button tiny" disabled={busy[`review-resolve-${review.id}`]} onClick={() => resolveReview(review.id)}>标记已处理</button>
+      </li>;
+    })}</ul> : <p className="muted">暂无待处理意见</p>}
     <form onSubmit={event => { event.preventDefault(); if (text.trim()) addReview(text, pageId); }}>
       <label className="s4-field">{pageId ? '添加本页意见' : '添加整稿意见'}
         <textarea rows="3" value={text} disabled={saving} onChange={event => setReviewDrafts(value => ({ ...value, [scope]: event.target.value }))} />
