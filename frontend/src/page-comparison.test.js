@@ -233,6 +233,24 @@ test('reader keeps original single-layer switches', async t => {
   assert.equal(document.querySelectorAll('img').length, 0);
 });
 
+test('same-version comments keep their own reviewer without exposing default bylines', async t => {
+  await mount(t);
+  const comment = { version_id: 7, page_id: 'p1', method: 'other_model' };
+  payload.reviews = [
+    { ...comment, id: 1, reviewer: '交付复核', text: '请补切换时间。' },
+    { ...comment, id: 2, reviewer: '工期复核', text: '请补试运行安排。' },
+    { ...comment, id: 3, method: 'human', reviewer: 'author', text: '请保留两项意见。' },
+  ];
+  await act(async () => { await state.refresh(); });
+  const rows = [...document.querySelectorAll('#page-reviews li')].map(row => row.textContent);
+  assert.equal(rows.length, payload.reviews.length);
+  for (const { text, reviewer } of payload.reviews.slice(0, 2)) {
+    assert.ok(rows.find(row => row.includes(text))?.includes(reviewer));
+    assert.equal(rows.filter(row => row.includes(reviewer)).length, 1);
+  }
+  assert.ok(rows.every(row => !row.includes(payload.reviews[2].reviewer)));
+});
+
 test('natural-language review from comparison uses the existing page scope and resolve chain, retaining failed drafts', async t => {
   await mount(t);
   await click('原图／编译预览对照');
