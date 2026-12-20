@@ -171,3 +171,159 @@ def test_mixed_readback_locates_occluded_native_title_with_real_slide_index(tmp_
     assert occluded[0]['slide'] == 3
     assert occluded[0]['element'] == 'native_1'
     assert Path(result['pptx']).is_file()
+
+
+def _make_4x3_template(path: Path) -> Path:
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    prs = Presentation()
+    prs.slide_width = Inches(10)
+    prs.slide_height = Inches(7.5)
+    prs.save(path)
+    return path
+
+
+def _flush_native_page(tmp_path: Path, pid: str, family: str) -> dict:
+    plan_path = tmp_path / f'{pid}-flush.json'
+    write_json(
+        plan_path,
+        {
+            'schema': 'deck.native_plan.v1',
+            'page': pid,
+            'background': 'FFFFFF',
+            'canvas_px': {'w': 800, 'h': 450},
+            'ops': [
+                {'op': 'shape', 'type': 'rect', 'bbox': [0, 0, 800, 90], 'fill': 'EEF2F7'},
+                {'op': 'shape', 'type': 'rect', 'bbox': [400, 90, 400, 180], 'fill': 'F7F9FC'},
+                {'op': 'text', 'text': f'Title {pid}', 'atom_id': f'atom:{pid}:title', 'bbox': [20, 20, 500, 50], 'size': 28, 'font': family},
+                {
+                    'op': 'table',
+                    'font': family,
+                    'bbox': [0, 300, 800, 150],
+                    'col_widths': [300, 500],
+                    'row_heights': [70, 80],
+                    'cells': [
+                        [
+                            {'atom_id': f'atom:{pid}:column:tbl:k:label', 'text': '项'},
+                            {'atom_id': f'atom:{pid}:column:tbl:v:label', 'text': '值'},
+                        ],
+                        [
+                            {'atom_id': f'atom:{pid}:cell:tbl:r1:k:display_text', 'text': '甲'},
+                            {'atom_id': f'atom:{pid}:cell:tbl:r1:v:display_text', 'text': '100'},
+                        ],
+                    ],
+                },
+            ],
+        },
+    )
+    return {
+        'id': pid,
+        'content': {
+            'title': f'Title {pid}',
+            'body_blocks': [
+                {
+                    'type': 'table',
+                    'id': 'tbl',
+                    'columns': [{'id': 'k', 'label': '项'}, {'id': 'v', 'label': '值'}],
+                    'rows': [{'id': 'r1', 'cells': [{'column_id': 'k', 'display_text': '甲'}, {'column_id': 'v', 'display_text': '100'}]}],
+                }
+            ],
+        },
+        'notes': f'notes-{pid}',
+        'plan': str(plan_path),
+    }
+
+
+def test_native_bounds_flush_edges_templates_mixed_and_overflow(tmp_path):
+    import zipfile
+    from lxml import etree
+    from deck_tools.native import assemble, readback as native_readback
+    from deck_tools.readback_core import DRAWING_NS
+
+    family = resolve_host_font()
+    template = _make_4x3_template(tmp_path / 'theme-4x3.pptx')
+    n1 = _flush_native_page(tmp_path, 'n1', family)
+
+    # 1. Pure native flush-edge shape + flush-bottom table pass on both default 16:9 and 4:3 template.
+    default_res = assemble({
+        'work': str(tmp_path / 'native-default'),
+        'canvas': {'slide_width_in': 13.333, 'slide_height_in': 7.5},
+        'pages': [n1],
+    })
+    assert default_res['findings']['status'] == 'pass', default_res['findings']
+    assert default_res['findings']['findings'] == []
+
+    tmpl_res = assemble({
+        'work': str(tmp_path / 'native-4x3'),
+        'theme': str(template),
+        'pages': [n1],
+    })
+    assert tmpl_res['findings']['status'] == 'pass', tmpl_res['findings']
+    assert tmpl_res['findings']['findings'] == []
+
+    # 2. Push one shape past right edge and one table past bottom edge in the built PPTX -> both flagged.
+    mutated = tmp_path / 'mutated.pptx'
+    with zipfile.ZipFile(tmpl_res['pptx']) as src, zipfile.ZipFile(mutated, 'w', zipfile.ZIP_DEFLATED) as dst:
+        for info in src.infolist():
+            data = src.read(info)
+            if info.filename == 'ppt/slides/slide1.xml':
+                root = etree.fromstring(data)
+                sp_tree = root.find('p:cSld/p:spTree', DRAWING_NS)
+                shapes = sp_tree.findall('p:sp', DRAWING_NS)
+                shapes[1].find('p:spPr/a:xfrm/a:off', DRAWING_NS).set('x', '9000000')
+                table = sp_tree.find('p:graphicFrame', DRAWING_NS)
+                table.find('p:xfrm/a:off', DRAWING_NS).set('y', '6500000')
+                data = etree.tostring(root, xml_declaration=True, encoding='UTF-8')
+            dst.writestr(info, data)
+    mutated_report = native_readback(mutated, [n1])
+    assert mutated_report['status'] == 'fail'
+    outside = [f for f in mutated_report['findings'] if f['code'] == 'shape_outside_slide']
+    assert len(outside) == 2
+    assert all(f['page_id'] == 'n1' and f['slide'] == [9_144_000, 6_858_000] for f in outside)
+    assert len({f['element'] for f in outside}) == 2
+
+    # 3. Mixed build with 4:3 template: SVG slide 1 overflows once (no duplicate), native slide 2 is clean.
+    mixed_cfg = job(
+        tmp_path,
+        '<rect id="svg_overflow" x="760" y="20" width="120" height="40" fill="#1b365d"/>'
+        '<text x="30" y="70" font-family="{font}" font-size="32" data-atom-id="atom:s:title">AlphaBeta</text>'
+        '<text x="30" y="160" font-family="{font}" font-size="24" data-atom-id="atom:s:block:body:text">Other</text>',
+    )
+    mixed_cfg['pages'][0]['notes'] = 'svg-note'
+    mixed_cfg['pages'].append(n1)
+    mixed_cfg['theme'] = str(template)
+    mixed_cfg['output'] = str(tmp_path / 'mixed-4x3')
+    mixed_report = compile_job(mixed_cfg)['findings']
+    outside_mixed = [f for f in mixed_report['findings'] if f['code'] == 'shape_outside_slide']
+    assert len(outside_mixed) == 1
+    assert outside_mixed[0]['page_id'] == 's'
+    assert outside_mixed[0]['element'] == 'svg_overflow'
+    assert not any(f['code'] == 'speaker_notes_mismatch' for f in mixed_report['findings'])
+
+
+@pytest.mark.render
+def test_native_bounds_render_default_and_4x3_template(tmp_path):
+    from deck_tools.native import assemble
+
+    family = resolve_host_font()
+    template = _make_4x3_template(tmp_path / 'render-4x3.pptx')
+    n1 = _flush_native_page(tmp_path, 'n1', family)
+
+    res_default = assemble({
+        'work': str(tmp_path / 'render-default'),
+        'canvas': {'slide_width_in': 13.333, 'slide_height_in': 7.5},
+        'pages': [n1],
+        'preview': True,
+    })
+    res_4x3 = assemble({
+        'work': str(tmp_path / 'render-4x3-out'),
+        'theme': str(template),
+        'pages': [n1],
+        'preview': True,
+    })
+    assert res_default['findings']['status'] == 'pass'
+    assert res_4x3['findings']['status'] == 'pass'
+    with Image.open(res_default['render_pngs'][0]) as im_def, Image.open(res_4x3['render_pngs'][0]) as im_4x3:
+        assert im_def.width / im_def.height > 1.7
+        assert 1.3 < im_4x3.width / im_4x3.height < 1.36

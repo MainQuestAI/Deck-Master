@@ -216,3 +216,55 @@ def test_properly_connected_edge_passes_dual_endpoint_check(tmp_path):
     report = compile_and_readback(tmp_path, svg, page)
     assert report['status'] == 'pass'
     assert report['findings'] == []
+
+
+def test_check_shapes_outside_slide_skips_grouped_rotated_and_non_tables():
+    from lxml import etree
+    from deck_tools.readback_core import check_shapes_outside_slide
+
+    slide_cx = 12_191_695
+    slide_cy = 6_858_000
+    xml = f"""
+    <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"
+           xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+      <p:cSld>
+        <p:spTree>
+          <p:sp>
+            <p:nvSpPr><p:cNvPr id="2" name="flush_edge"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+            <p:spPr><a:xfrm><a:off x="6095848" y="0"/><a:ext cx="6095848" cy="6858000"/></a:xfrm></p:spPr>
+          </p:sp>
+          <p:sp>
+            <p:nvSpPr><p:cNvPr id="3" name="rotated_skip"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+            <p:spPr><a:xfrm rot="5400000"><a:off x="12000000" y="0"/><a:ext cx="500000" cy="500000"/></a:xfrm></p:spPr>
+          </p:sp>
+          <p:grpSp>
+            <p:nvGrpSpPr><p:cNvPr id="4" name="grp"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+            <p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="100" cy="100"/><a:chOff x="0" y="0"/><a:chExt cx="100" cy="100"/></a:xfrm></p:grpSpPr>
+            <p:sp>
+              <p:nvSpPr><p:cNvPr id="5" name="grouped_local"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+              <p:spPr><a:xfrm><a:off x="20000000" y="0"/><a:ext cx="500000" cy="500000"/></a:xfrm></p:spPr>
+            </p:sp>
+          </p:grpSp>
+          <p:graphicFrame>
+            <p:nvGraphicFramePr><p:cNvPr id="6" name="chart_skip"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>
+            <p:xfrm><a:off x="12000000" y="0"/><a:ext cx="500000" cy="500000"/></p:xfrm>
+            <a:graphic><a:graphicData/></a:graphic>
+          </p:graphicFrame>
+          <p:sp>
+            <p:nvSpPr><p:cNvPr id="7" name="overflow_right"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+            <p:spPr><a:xfrm><a:off x="12000000" y="100000"/><a:ext cx="500000" cy="200000"/></a:xfrm></p:spPr>
+          </p:sp>
+          <p:graphicFrame>
+            <p:nvGraphicFramePr><p:cNvPr id="8" name="overflow_table"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>
+            <p:xfrm><a:off x="100000" y="6500000"/><a:ext cx="1000000" cy="600000"/></p:xfrm>
+            <a:graphic><a:graphicData><a:tbl/></a:graphicData></a:graphic>
+          </p:graphicFrame>
+        </p:spTree>
+      </p:cSld>
+    </p:sld>
+    """.encode()
+    findings = check_shapes_outside_slide(etree.fromstring(xml), 'p1', slide_cx, slide_cy)
+    assert [(f['page_id'], f['code'], f['element']) for f in findings] == [
+        ('p1', 'shape_outside_slide', 'overflow_right'),
+        ('p1', 'shape_outside_slide', 'overflow_table'),
+    ]

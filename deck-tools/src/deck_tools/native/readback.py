@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from pathlib import Path
+import posixpath
 import zipfile
 
 from lxml import etree
@@ -11,7 +12,12 @@ from PIL import Image
 
 from ..atoms import column_cell_ids, visible_atoms
 from ..jobs import projection
-from ..readback_core import DRAWING_NS, check_notes_and_count, normalize_text
+from ..readback_core import (
+    DRAWING_NS,
+    check_notes_and_count,
+    check_shapes_outside_slide,
+    normalize_text,
+)
 from ..readback_text import _color_alpha
 from .plan import read_json
 
@@ -271,6 +277,37 @@ def _native_title_occlusion_findings(root, page, slide_index: int):
     return findings
 
 
+def _presentation_slide_geometry(archive: zipfile.ZipFile):
+    """Read physical slide dimensions and ordered slide paths from presentation.xml."""
+    presentation = etree.fromstring(archive.read("ppt/presentation.xml"))
+    sld_sz = presentation.find("p:sldSz", DRAWING_NS)
+    slide_size = None
+    if sld_sz is not None:
+        try:
+            slide_size = (int(sld_sz.get("cx")), int(sld_sz.get("cy")))
+        except (TypeError, ValueError):
+            slide_size = None
+
+    slide_paths: list[str] = []
+    if "ppt/_rels/presentation.xml.rels" in archive.namelist():
+        rels = etree.fromstring(archive.read("ppt/_rels/presentation.xml.rels"))
+        targets = {
+            rel.get("Id"): rel.get("Target")
+            for rel in rels
+            if rel.get("TargetMode") != "External"
+        }
+        rel_attr = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+        for slide_id in presentation.findall("p:sldIdLst/p:sldId", DRAWING_NS):
+            target = targets.get(slide_id.get(rel_attr), "")
+            if target:
+                slide_paths.append(
+                    target.lstrip("/")
+                    if target.startswith("/")
+                    else posixpath.normpath(posixpath.join("ppt", target))
+                )
+    return slide_size, slide_paths
+
+
 def readback(pptx, pages, *, slide_indices=None):
     from ..compiler.native import notes_records, normalize_notes
 
@@ -283,11 +320,25 @@ def readback(pptx, pages, *, slide_indices=None):
         normalize_notes=normalize_notes,
     )
     with zipfile.ZipFile(pptx) as archive:
+        slide_size, slide_paths = _presentation_slide_geometry(archive)
+        names = set(archive.namelist())
         for index, (page, _actual) in enumerate(zip(pages, notes), 1):
             slide_index = slide_indices[index - 1] if slide_indices is not None else index
-            root = etree.fromstring(archive.read(f"ppt/slides/slide{slide_index}.xml"))
+            slide_path = (
+                slide_paths[slide_index - 1]
+                if slide_index <= len(slide_paths)
+                else f"ppt/slides/slide{slide_index}.xml"
+            )
+            if slide_path not in names:
+                findings.append({"page_id": page["id"], "code": "missing_slide"})
+                continue
+            root = etree.fromstring(archive.read(slide_path))
             findings.extend(_native_text_findings(root, page))
             findings.extend(_native_title_occlusion_findings(root, page, slide_index))
+            if slide_size is not None:
+                findings.extend(
+                    check_shapes_outside_slide(root, page["id"], slide_size[0], slide_size[1])
+                )
     return {"status": "fail" if findings else "pass", "findings": findings}
 
 
