@@ -38,6 +38,43 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Verify version alignment
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import tomllib
+          from pathlib import Path
+
+          rust_ver = tomllib.loads(Path("rust/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+          py_ver = tomllib.loads(Path("deck-tools/pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          web_ver = json.loads(Path("frontend/package.json").read_text(encoding="utf-8"))["version"]
+          versions = {"rust": rust_ver, "python": py_ver, "webui": web_ver}
+          if len(set(versions.values())) != 1:
+              raise SystemExit(f"package versions do not match: {versions}")
+
+          event = os.environ.get("GITHUB_EVENT_NAME", "")
+          ref_type = os.environ.get("GITHUB_REF_TYPE", "")
+          if event == "push" and ref_type == "tag":
+              tag = os.environ.get("GITHUB_REF_NAME", "")
+              if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", tag):
+                  raise SystemExit(f"invalid release tag: {tag!r}")
+              base_version = tag.removeprefix("v").split("-", 1)[0]
+              if rust_ver != base_version:
+                  raise SystemExit(
+                      f"release tag {tag} (base {base_version}) does not match package versions: {versions}"
+                  )
+              notes_path = f"docs/releases/{tag.removeprefix('v')}.md"
+              print(f"Verified tag={tag} base={base_version} notes={notes_path} versions={versions}")
+          else:
+              dry_tag = os.environ.get("INPUT_TAG") or "v0.0.0-dev"
+              if not re.fullmatch(r"v[0-9A-Za-z._-]+", dry_tag):
+                  raise SystemExit(f"invalid dispatch tag: {dry_tag!r}")
+              print(f"Verified manual dispatch tag={dry_tag} versions={versions}")
+          PY
       - name: Build embedded WebUI
         working-directory: frontend
         run: |
@@ -128,11 +165,58 @@ jobs:
         with:
           path: release-assets
           merge-multiple: true
-      - name: Combine SHA256SUMS
+      - name: Verify and combine SHA256SUMS
         working-directory: release-assets
         run: |
-          cat *.sha256 | sort > SHA256SUMS
-          cat SHA256SUMS
+          python3 - <<'PY'
+          import hashlib
+          import os
+          import re
+          from pathlib import Path
+
+          tag = os.environ.get("GITHUB_REF_NAME", "")
+          if not tag.startswith("v"):
+              raise SystemExit(f"expected version tag starting with v, got {tag!r}")
+          expected_targets = ("darwin-arm64", "linux-x86_64")
+          expected_archives = {f"deck-master-{tag}-{target}.tar.gz" for target in expected_targets}
+          expected_checksums = {f"{name}.sha256" for name in expected_archives}
+
+          actual_archives = {p.name for p in Path(".").glob("*.tar.gz")}
+          actual_checksums = {p.name for p in Path(".").glob("*.sha256")}
+          if actual_archives != expected_archives:
+              raise SystemExit(
+                  f"archive set mismatch for {tag}: expected {sorted(expected_archives)}, got {sorted(actual_archives)}"
+              )
+          if actual_checksums != expected_checksums:
+              raise SystemExit(
+                  f"checksum file mismatch for {tag}: expected {sorted(expected_checksums)}, got {sorted(actual_checksums)}"
+              )
+
+          lines = []
+          seen = set()
+          for name in sorted(expected_checksums):
+              raw_lines = [line.strip() for line in Path(name).read_text(encoding="utf-8").splitlines() if line.strip()]
+              if len(raw_lines) != 1:
+                  raise SystemExit(f"{name} must contain exactly one checksum line, got {len(raw_lines)}")
+              match = re.fullmatch(r"([0-9a-fA-F]{64})\s+\*?(\S+)", raw_lines[0])
+              if not match:
+                  raise SystemExit(f"malformed checksum line in {name}: {raw_lines[0]!r}")
+              digest, target_name = match.group(1).lower(), match.group(2)
+              if target_name != name.removesuffix(".sha256"):
+                  raise SystemExit(f"{name} references unexpected archive {target_name!r}")
+              if target_name in seen:
+                  raise SystemExit(f"duplicate checksum entry for {target_name!r}")
+              actual_digest = hashlib.sha256(Path(target_name).read_bytes()).hexdigest()
+              if digest != actual_digest:
+                  raise SystemExit(f"checksum mismatch for {target_name}: expected {actual_digest}, got {digest}")
+              seen.add(target_name)
+              lines.append(f"{digest}  {target_name}")
+
+          if seen != expected_archives:
+              raise SystemExit(f"SHA256SUMS coverage mismatch: expected {sorted(expected_archives)}, got {sorted(seen)}")
+          Path("SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print(Path("SHA256SUMS").read_text(encoding="utf-8"), end="")
+          PY
       - name: Publish GitHub Release assets
         env:
           GH_TOKEN: ${{ github.token }}
