@@ -766,3 +766,127 @@ fn historical_download_review_is_bound_to_its_source_version() {
         );
     }
 }
+
+#[test]
+fn facts_assumptions_constraints_task_type_and_goal_stale_on_change_and_recover_on_revert() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    setup(path);
+    put_brief(path, |brief| {
+        brief["task_type"] = json!("立项汇报");
+        brief["goal"] = json!("争取 10 万预算");
+        brief["constraints"] = json!(["预算上限 10 万"]);
+    });
+    put_framing(path, |framing| {
+        framing["facts"] = json!(["当前月均工单 120 单"]);
+        framing["assumptions"] = json!(["人力规模不变"]);
+    });
+    let reviewed_version = record(path, "human", "基线已审").version_id;
+    // Verify snapshot_json did not add new persistent keys.
+    let snap = latest_snapshot(path);
+    let snap_framing = snap["framing"].as_object().unwrap();
+    for key in ["facts", "assumptions", "constraints", "task_type", "goal"] {
+        assert!(
+            !snap_framing.contains_key(key),
+            "snapshot_json must not add {key}"
+        );
+    }
+
+    // Record a historical build at the reviewed baseline.
+    let store = Store::open(path).unwrap();
+    let file = store.add_file(b"synthetic reviewed build", "pptx").unwrap();
+    store
+        .connection
+        .execute(
+            "INSERT INTO builds(version_id,input_digest,pptx_file,findings_json,missing_pages) VALUES (?,'reviewed-baseline',?,'{}','[]')",
+            params![reviewed_version, file],
+        )
+        .unwrap();
+    drop(store);
+
+    let assert_both = |expected_status: &str| {
+        let ws_review = ops::workspace(path).unwrap()["content_review"].clone();
+        let md_review = status_of(path);
+        for review in [&ws_review, &md_review] {
+            assert_eq!(review["status"], expected_status);
+            assert_eq!(review["unreviewed_pages"], json!([]));
+            assert_eq!(review["version_id"], reviewed_version);
+            assert_eq!(review["methods"], json!(["human"]));
+        }
+    };
+
+    // 1. framing.facts: change -> stale, revert -> reviewed.
+    put_framing(path, |f| f["facts"] = json!(["当前月均工单 180 单"]));
+    assert_both("stale");
+    put_framing(path, |f| f["facts"] = json!(["当前月均工单 120 单"]));
+    assert_both("reviewed");
+
+    // 2. framing.assumptions: change -> stale, revert -> reviewed.
+    put_framing(path, |f| f["assumptions"] = json!(["需外包 2 名工程师"]));
+    assert_both("stale");
+    put_framing(path, |f| f["assumptions"] = json!(["人力规模不变"]));
+    assert_both("reviewed");
+
+    // 3. brief.constraints: change (10万 -> 5万) -> stale; historical PPTX stays reviewed while current is stale.
+    put_brief(path, |b| b["constraints"] = json!(["预算上限 5 万"]));
+    assert_both("stale");
+    let exported = ops::export_pptx(path).unwrap();
+    assert_eq!(exported["content_review"]["status"], "reviewed");
+    assert_eq!(exported["content_review"]["version_id"], reviewed_version);
+    assert_eq!(exported["current_content_review"]["status"], "stale");
+    assert_eq!(
+        exported["current_content_review"]["unreviewed_pages"],
+        json!([])
+    );
+    put_brief(path, |b| b["constraints"] = json!(["预算上限 10 万"]));
+    assert_both("reviewed");
+
+    // 4. brief.task_type: change -> stale, revert -> reviewed.
+    put_brief(path, |b| b["task_type"] = json!("竞标陈述"));
+    assert_both("stale");
+    put_brief(path, |b| b["task_type"] = json!("立项汇报"));
+    assert_both("reviewed");
+
+    // 5. brief.goal: change -> stale, revert -> reviewed.
+    put_brief(path, |b| b["goal"] = json!("推动二期扩容"));
+    assert_both("stale");
+    put_brief(path, |b| b["goal"] = json!("争取 10 万预算"));
+    assert_both("reviewed");
+
+    // 6. Same-value rewrite, pillars-only change, and preview-only change stay reviewed.
+    put_brief(path, |b| b["constraints"] = json!(["预算上限 10 万"]));
+    assert_both("reviewed");
+    put_framing(path, |f| {
+        f["pillars"] = json!([{"title": "新支柱", "points": ["调整顺序"]}]);
+    });
+    assert_both("reviewed");
+    let mut store = Store::open(path).unwrap();
+    let mut snapshot = store.current().unwrap();
+    snapshot.deck.pages[0].preview = Some("preview-v2.png".into());
+    let tx = store.transaction().unwrap();
+    store::append(&tx, &mut snapshot.deck, "仅换预览").unwrap();
+    tx.commit().unwrap();
+    drop(store);
+    assert_both("reviewed");
+
+    // 7. Legacy snapshot without framing key remains readable and detects constraints change.
+    let store = Store::open(path).unwrap();
+    store
+        .connection
+        .execute(
+            "UPDATE reviews SET snapshot_json=? WHERE record_kind='content_review'",
+            params![json!({"version_id": reviewed_version, "pages": []}).to_string()],
+        )
+        .unwrap();
+    drop(store);
+    assert_both("reviewed");
+    put_brief(path, |b| b["constraints"] = json!(["预算上限 5 万"]));
+    assert_both("stale");
+
+    // 8. Re-reviewing after adjustment restores reviewed status.
+    let rereviewed = record(path, "other_model", "核对 5 万新约束后通过").version_id;
+    let ws_review = ops::workspace(path).unwrap()["content_review"].clone();
+    assert_eq!(ws_review["status"], "reviewed");
+    assert_eq!(ws_review["version_id"], rereviewed);
+    assert_eq!(ws_review["methods"], json!(["other_model"]));
+}
