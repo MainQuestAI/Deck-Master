@@ -32,15 +32,32 @@ def _normalize_image(job):
     path = Path(_require_str(job, "path"))
     output = Path(_require_str(job, "output"))
     if job.get("svg"):
+        from .render import format_process_failure, format_process_timeout
+
         rsvg = executable("rsvg-convert")
-        completed = subprocess.run(
-            [rsvg, "--format=png", str(path)],
-            capture_output=True,
-            check=False,
-            timeout=120,
-        )
+        try:
+            completed = subprocess.run(
+                [rsvg, "--format=png", str(path)],
+                capture_output=True,
+                check=False,
+                timeout=120,
+            )
+        except subprocess.TimeoutExpired as exc:
+            detail = format_process_timeout(
+                "rsvg-convert",
+                exc.timeout,
+                stdout=exc.stdout,
+                stderr=exc.stderr,
+            )
+            raise RendererError(f"SVG 素材转 PNG 失败；请检查 SVG 后重新添加：{detail}") from exc
         if completed.returncode != 0 or not completed.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
-            detail = completed.stderr.decode("utf-8", errors="replace").strip()
+            raw_out = b"" if completed.stdout.startswith(b"\x89PNG\r\n\x1a\n") else completed.stdout
+            detail = format_process_failure(
+                "rsvg-convert",
+                completed.returncode,
+                stdout=raw_out,
+                stderr=completed.stderr,
+            )
             raise RendererError(f"SVG 素材转 PNG 失败；请检查 SVG 后重新添加：{detail}")
         output.write_bytes(completed.stdout)
         try:
