@@ -68,3 +68,45 @@ fi
     assert result.returncode == 0, result.stderr
     lines = calls.read_text().splitlines()
     assert lines[-1] == expected
+
+
+@pytest.mark.parametrize(
+    'event_name,ref,package_ok,should_publish',
+    [
+        ('workflow_dispatch', 'refs/heads/main', True, False),
+        ('workflow_dispatch', 'refs/tags/v2.0.0', True, False),
+        ('workflow_dispatch', 'refs/tags/v2.0.0-rc1', True, False),
+        ('push', 'refs/heads/main', True, False),
+        ('push', 'refs/tags/v2.0.0-rc1', True, True),
+        ('push', 'refs/tags/v2.0.0', True, True),
+        ('push', 'refs/tags/v2.0.0', False, False),
+    ],
+)
+def test_manual_dispatch_and_non_tag_pushes_never_publish_and_keep_read_permissions(
+    event_name, ref, package_ok, should_publish
+):
+    import re
+
+    workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/release.yml').read_text()
+    top_section, jobs_section = workflow.split('jobs:\n', 1)
+    package_section, publish_section = jobs_section.split('  publish:\n', 1)
+
+    # Top-level and package job stay read-only; only publish escalates to contents: write.
+    assert 'contents: read' in top_section
+    assert 'contents: write' not in top_section
+    assert 'contents: read' in package_section
+    assert 'contents: write' not in package_section
+    assert 'contents: write' in publish_section
+    assert 'needs: package' in publish_section
+
+    # Manual dispatch even on a version tag must use INPUT_TAG, never tag-push publish.
+    assert '[ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF_TYPE:-}" = "tag" ]' in package_section
+
+    match = re.search(r'^\s+if:\s*(.+)$', publish_section, re.MULTILINE)
+    assert match, 'publish job must guard execution with if:'
+    condition = match.group(1).strip()
+    assert condition == "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
+
+    # Evaluate the exact condition matrix + needs: package requirement offline.
+    actual_publish = package_ok and (event_name == 'push') and ref.startswith('refs/tags/v')
+    assert actual_publish is should_publish
