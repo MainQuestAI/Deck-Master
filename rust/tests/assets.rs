@@ -932,3 +932,103 @@ fn exif_rotated_jpeg_asset_is_transposed_at_intake_and_passes_export_sanitize() 
         String::from_utf8_lossy(&verify.stderr)
     );
 }
+
+#[test]
+fn put_validates_new_and_changed_style_assets_without_blocking_untouched_history() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, "素材引用校验".into()).unwrap();
+    edit(
+        path,
+        json!({"order":["p1","p2"],"pages":[
+            {"id":"p1","content":{"title":"第一页"}},
+            {"id":"p2","content":{"title":"第二页"}}
+        ]}),
+    );
+    let img = path.join("badge.png");
+    bitmap(&img, "teal");
+    let file = Store::open(path)
+        .unwrap()
+        .add_file(&std::fs::read(&img).unwrap(), "png")
+        .unwrap();
+    let base_ver = Store::open(path).unwrap().current().unwrap().version;
+
+    // 1. Dangling file, duplicate asset id, blank asset id, and unknown page are rejected with location and unchanged version.
+    let bad_cases = [
+        (
+            json!({"style":{"assets":[{"id":"a1","file":"0000000000000000000000000000000000000000000000000000000000000000.png"}]}}),
+            "style.assets[0]",
+        ),
+        (
+            json!({"style":{"assets":[{"id":"","file":file}]}}),
+            "style.assets[0].id",
+        ),
+        (
+            json!({"style":{"assets":[{"id":"dup","file":file},{"id":"dup","file":file}]}}),
+            "style.assets[1].id",
+        ),
+        (
+            json!({"style":{"assets":[{"id":"bad-page","file":file,"pages":["p99"]}]}}),
+            "style.assets[0]",
+        ),
+    ];
+    for (patch, expected) in bad_cases {
+        let err = ops::put(path, base_ver, serde_json::from_value(patch).unwrap()).unwrap_err();
+        assert!(
+            err.to_string().contains(expected),
+            "expected {expected} in {err}"
+        );
+        assert_eq!(
+            Store::open(path).unwrap().current().unwrap().version,
+            base_ver
+        );
+    }
+
+    // 2. Adding a new page p3 AND binding an existing file to p3 in the same put succeeds; empty pages stays whole-deck.
+    let added = ops::put(
+        path,
+        base_ver,
+        serde_json::from_value(json!({
+            "order": ["p1", "p2", "p3"],
+            "pages": [{"id": "p3", "content": {"title": "第三页"}}],
+            "style": {
+                "assets": [
+                    {"id": "global", "file": file},
+                    {"id": "p3-only", "file": file, "pages": ["p3"]}
+                ]
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(added.version, base_ver + 1);
+    assert!(added.deck.style.assets[0].is_effective_for("p1"));
+    assert!(added.deck.style.assets[0].is_effective_for("p3"));
+    assert!(!added.deck.style.assets[1].is_effective_for("p1"));
+    assert!(added.deck.style.assets[1].is_effective_for("p3"));
+
+    // 3. Untouched legacy asset referencing a removed page does not block unrelated copy edits.
+    let mut legacy = added.deck.clone();
+    legacy.style.assets.push(Asset {
+        id: "legacy-ghost".into(),
+        file: file.clone(),
+        pages: vec!["deleted-page".into()],
+        source: String::new(),
+        license: String::new(),
+    });
+    let v_legacy = {
+        let mut store = Store::open(path).unwrap();
+        let tx = store.transaction().unwrap();
+        let id = deck::store::append(&tx, &mut legacy, "模拟历史引用").unwrap();
+        tx.commit().unwrap();
+        id
+    };
+    let copy_edit = ops::put(
+        path,
+        v_legacy,
+        serde_json::from_value(json!({"pages": [{"id": "p1", "notes": "改无关页讲稿"}]})).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(copy_edit.version, v_legacy + 1);
+    assert_eq!(copy_edit.deck.style.assets.len(), 3);
+}
