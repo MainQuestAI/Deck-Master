@@ -1032,3 +1032,42 @@ fn put_validates_new_and_changed_style_assets_without_blocking_untouched_history
     assert_eq!(copy_edit.version, v_legacy + 1);
     assert_eq!(copy_edit.deck.style.assets.len(), 3);
 }
+
+#[test]
+fn uppercase_mixed_and_lowercase_png_imports_canonicalize_consistently_and_reject_corrupt() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    setup(path);
+    let lower = path.join("sample.png");
+    bitmap(&lower, "teal");
+    let raw = std::fs::read(&lower).unwrap();
+    let upper = path.join("SAMPLE.PNG");
+    let mixed = path.join("Sample.Png");
+    std::fs::write(&upper, &raw).unwrap();
+    std::fs::write(&mixed, &raw).unwrap();
+
+    let f_upper = ops::asset_add(path, "a-upper", &upper, &[], "", "").unwrap()["asset"]["file"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let f_mixed = ops::asset_add(path, "a-mixed", &mixed, &[], "", "").unwrap()["asset"]["file"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let f_lower = ops::asset_add(path, "a-lower", &lower, &[], "", "").unwrap()["asset"]["file"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(f_upper.ends_with(".png"), "{f_upper}");
+    assert_eq!(f_upper, f_mixed);
+    assert_eq!(f_mixed, f_lower);
+
+    // Corrupt uppercase PNG still returns an actionable input error.
+    let corrupt = path.join("BROKEN.PNG");
+    std::fs::write(&corrupt, b"not-a-valid-png").unwrap();
+    let err = ops::asset_add(path, "broken", &corrupt, &[], "", "").unwrap_err();
+    assert!(matches!(
+        err,
+        deck::error::Error::Input(_) | deck::error::Error::Tool(_)
+    ));
+}
