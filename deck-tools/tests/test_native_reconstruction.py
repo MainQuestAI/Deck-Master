@@ -1539,3 +1539,55 @@ def test_native_title_occlusion_matches_real_rendered_pixels(sample):
         # Page 1 renders visible black title pixels; Page 2 is uniformly covered by #224488.
         assert dark_on_p1 > 100
         assert dark_on_p2 == 0
+
+
+@pytest.mark.parametrize(
+    'mutate,expected_loc',
+    [
+        (lambda ops: ops[0].__setitem__('type', 'notARealShape'), 'ops[0].type'),
+        (lambda ops: ops[0].__setitem__('type', 'bad-shape!'), 'ops[0].type'),
+        (lambda ops: ops[0].__setitem__('radius', '8'), 'ops[0].radius'),
+        (lambda ops: ops[0].__setitem__('radius', True), 'ops[0].radius'),
+        (lambda ops: ops[0].__setitem__('radius', -2), 'ops[0].radius'),
+        (lambda ops: ops[0].__setitem__('transparency', True), 'ops[0].transparency'),
+        (lambda ops: ops[0].__setitem__('transparency', 'half'), 'ops[0].transparency'),
+        (lambda ops: ops[0].__setitem__('transparency', 101), 'ops[0].transparency'),
+        (lambda ops: ops[0].__setitem__('transparency', -1), 'ops[0].transparency'),
+        (lambda ops: ops[0].__setitem__('line', 'solid'), 'ops[0].line'),
+        (lambda ops: ops[0]['line'].__setitem__('width', True), 'ops[0].line.width'),
+        (lambda ops: ops[0]['line'].__setitem__('width', 0), 'ops[0].line.width'),
+        (lambda ops: ops[1].__setitem__('size', '28'), 'ops[1].size'),
+        (lambda ops: ops[1].__setitem__('size', False), 'ops[1].size'),
+        (lambda ops: ops[1].__setitem__('size', 0), 'ops[1].size'),
+        (lambda ops: ops[4].__setitem__('width', True), 'ops[4].width'),
+        (lambda ops: ops[4].__setitem__('width', -1), 'ops[4].width'),
+        (lambda ops: ops[5].__setitem__('size', '18'), 'ops[5].size'),
+        (lambda ops: ops[5].__setitem__('header_style', {'size': True}), 'ops[5].header_style.size'),
+        (lambda ops: ops[5]['cells'][0][0].__setitem__('size', -5), 'ops[5].cells[0][0].size'),
+    ],
+)
+def test_invalid_optional_native_plan_fields_locate_op_and_return_exit_2(sample, mutate, expected_loc):
+    work, page, plan = sample
+    mutate(plan['ops'])
+    native.write_json(page['plan'], plan)
+    job = work / 'opt-job.json'
+    native.write_json(job, {'page': page, 'pages': [page], 'work': str(work), 'output': str(work / 'out')})
+    result = subprocess.run([sys.executable, '-m', 'deck_tools', 'validate-plan', str(job)], capture_output=True, text=True)
+    assert result.returncode == 2, result.stderr
+    assert expected_loc in result.stderr
+    assert 'Traceback' not in result.stderr
+
+
+def test_valid_optional_native_boundary_values_and_omissions_still_generate(sample):
+    work, page, plan = sample
+    # Boundary values: radius=0, transparency=0 and 100, omitted optional fields.
+    plan['ops'][0]['radius'] = 0
+    plan['ops'][0]['transparency'] = 100
+    plan['ops'][1].pop('size', None)
+    plan['ops'][4].pop('width', None)
+    native.write_json(page['plan'], plan)
+    report = native.validate_plan(plan, page)
+    assert report['page'] == 'p1'
+    output, _, _ = native.generate([page], work / 'boundary.pptx', mode='deck')
+    assert output.is_file()
+    assert len(Presentation(output).slides) == 1

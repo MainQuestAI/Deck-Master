@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 
 from PIL import Image, ImageOps
+from pptx.enum.shapes import MSO_SHAPE
 
 from ..atoms import column_cell_ids, visible_atoms
 from ..jobs import projection
@@ -15,6 +16,42 @@ from ..render import NeedsTool, resolve_fonts
 
 DEFAULT_FONT = "Noto Sans CJK SC"
 _HEX_COLOR = re.compile(r"^#?[0-9A-Fa-f]{6}$")
+
+SHAPE_PRST_ALIASES = {
+    "rect": "rect",
+    "roundRect": "roundRect",
+    "ellipse": "ellipse",
+    "oval": "ellipse",
+    "triangle": "triangle",
+    "rtTriangle": "rtTriangle",
+    "diamond": "diamond",
+    "parallelogram": "parallelogram",
+    "trapezoid": "trapezoid",
+    "pentagon": "pentagon",
+    "hexagon": "hexagon",
+    "octagon": "octagon",
+    "chevron": "chevron",
+    "homePlate": "homePlate",
+    "rightArrow": "rightArrow",
+    "leftArrow": "leftArrow",
+    "upArrow": "upArrow",
+    "downArrow": "downArrow",
+    "line": "line",
+    "plus": "plus",
+    "star5": "star5",
+    "can": "can",
+    "cube": "cube",
+    "flowChartProcess": "flowChartProcess",
+    "flowChartDecision": "flowChartDecision",
+    "flowChartTerminator": "flowChartTerminator",
+}
+
+_VALID_SHAPE_TYPES = (
+    {"custom"}
+    | set(SHAPE_PRST_ALIASES)
+    | set(SHAPE_PRST_ALIASES.values())
+    | {member.xml_value for member in MSO_SHAPE if member.xml_value}
+)
 
 ICONS = Path(__file__).resolve().parents[1] / "resources" / "icons" / "tabler-outline"
 NS = {
@@ -46,6 +83,46 @@ def number(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError("坐标和尺寸必须是有限数字")
     return value
+
+
+def _positive_number(value, label):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{label} 必须是大于零的有限数字")
+    return value
+
+
+def _non_negative_number(value, label):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+        raise ValueError(f"{label} 必须是非负有限数字")
+    return value
+
+
+def _validate_transparency(value, label):
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        or value < 0
+        or value > 100
+    ):
+        raise ValueError(f"{label} 必须是 0 到 100 之间的有限数字")
+    return value
+
+
+def _validate_shape_type(value, label):
+    if not isinstance(value, str) or value not in _VALID_SHAPE_TYPES:
+        raise ValueError(f"{label} 不支持的形状：{value!r}")
+    return value
+
+
+def _validate_line_option(op, where):
+    if "line" not in op or op["line"] is None:
+        return
+    line = op["line"]
+    if not isinstance(line, dict):
+        raise ValueError(f"{where}.line 必须是对象")
+    if "width" in line:
+        _positive_number(line["width"], f"{where}.line.width")
 
 
 def inside_box(bbox, w, h):
@@ -369,19 +446,44 @@ def validate_structure(plan):
                 if len(point) != 2:
                     raise ValueError("箭头端点必须是 [x,y]")
                 inside_box([*point, 0, 0], w, h)
+            if "width" in op:
+                _positive_number(op["width"], f"{where}.width")
         else:
             inside_box(op.get("bbox"), w, h)
+        if kind == "text":
+            if "size" in op:
+                _positive_number(op["size"], f"{where}.size")
+        if kind == "shape":
+            _validate_shape_type(op["type"], f"{where}.type")
+            if "radius" in op:
+                if op["type"] not in ("rect", "roundRect"):
+                    raise ValueError(f"{where}.radius：圆角只用于矩形")
+                _non_negative_number(op["radius"], f"{where}.radius")
+            if "transparency" in op:
+                _validate_transparency(op["transparency"], f"{where}.transparency")
+            _validate_line_option(op, where)
         if kind == "shape" and op["type"] == "custom":
             fields(op, {"points": list}, where)
             for point in op["points"]:
                 if not isinstance(point, list) or len(point) != 2:
                     raise ValueError("custom 点必须是 bbox 内的 [x,y]")
         if kind == "table":
-            for row in op["cells"]:
+            if "size" in op:
+                _positive_number(op["size"], f"{where}.size")
+            _validate_line_option(op, where)
+            if "header_style" in op and op["header_style"] is not None:
+                if not isinstance(op["header_style"], dict):
+                    raise ValueError(f"{where}.header_style 必须是对象")
+                if "size" in op["header_style"]:
+                    _positive_number(op["header_style"]["size"], f"{where}.header_style.size")
+            for row_index, row in enumerate(op["cells"]):
                 if not isinstance(row, list):
                     raise ValueError("表格每行必须是单元格数组")
-                for cell in row:
-                    fields(cell, {"atom_id": str, "text": str}, where + ".cells")
+                for col_index, cell in enumerate(row):
+                    cell_where = f"{where}.cells[{row_index}][{col_index}]"
+                    fields(cell, {"atom_id": str, "text": str}, cell_where)
+                    if "size" in cell:
+                        _positive_number(cell["size"], f"{cell_where}.size")
 
 
 def validate_plan(plan, page):

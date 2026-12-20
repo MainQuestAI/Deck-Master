@@ -1777,3 +1777,88 @@ fn legacy_native_without_start_version_validates_against_current_content() {
         true
     );
 }
+
+#[test]
+fn invalid_native_optional_field_exits_2_locates_op_and_keeps_adopted_result() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, "可选字段定位".into()).unwrap();
+    edit(
+        path,
+        json!({"order":["p1"],"pages":[{"id":"p1","purpose":"说明","layout":"单栏","kind":"explanation","content":{"title":"标题"}}]}),
+    );
+    python(&[
+        "-c",
+        "from PIL import Image; import sys; Image.new('RGB',(800,450),'white').save(sys.argv[1]); print('{}')",
+        path.join("source.png").to_str().unwrap(),
+    ]);
+    ops::page_image_upload(
+        path,
+        "p1",
+        &std::fs::read(path.join("source.png")).unwrap(),
+        "image/png",
+    )
+    .unwrap();
+    // Seed an already adopted native artifact to prove failed candidate never overwrites it.
+    let existing_native = {
+        let mut store = Store::open(path).unwrap();
+        let file = store
+            .add_file(
+                &serde_json::to_vec(&json!({"plan":{},"assets":[],"render_png":"","note":"已有"}))
+                    .unwrap(),
+                "native.json",
+            )
+            .unwrap();
+        let mut deck = store.current().unwrap().deck;
+        deck.pages[0].native = Some(Artifact {
+            file: file.clone(),
+            basis: ops::basis("native", &deck, &deck.pages[0]).unwrap(),
+        });
+        let tx = store.transaction().unwrap();
+        store::append(&tx, &mut deck, "已有原生").unwrap();
+        tx.commit().unwrap();
+        file
+    };
+    let run = cli(path, &["run", "start", "native", "--pages", "p1"])["runs"][0]["id"]
+        .as_i64()
+        .unwrap();
+    let bad_plan = path.join("bad-opt.json");
+    std::fs::write(
+        &bad_plan,
+        json!({
+            "schema": "deck.native_plan.v1",
+            "page": "p1",
+            "canvas_px": {"w": 800, "h": 450},
+            "background": "FFFFFF",
+            "ops": [
+                {"op": "shape", "type": "rect", "bbox": [10, 10, 100, 40], "radius": true},
+                {"op": "text", "atom_id": "atom:p1:title", "text": "标题", "bbox": [20, 20, 300, 40], "size": 24}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_deck"))
+        .arg("--project")
+        .arg(path)
+        .args([
+            "run",
+            "validate",
+            &run.to_string(),
+            "p1",
+            bad_plan.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("ops[0].radius"), "{stderr}");
+    assert_eq!(
+        Store::open(path).unwrap().current().unwrap().deck.pages[0]
+            .native
+            .as_ref()
+            .unwrap()
+            .file,
+        existing_native
+    );
+}
