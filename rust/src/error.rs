@@ -154,6 +154,11 @@ impl Error {
             .replace("必须用 --note 填写", "必须填写")
             .replace("用 deck show 查看", "刷新工作区查看")
             .replace("运行 deck doctor", "检查运行环境")
+            .replace(
+                "请用 deck review list --record all 查看",
+                "请刷新审阅意见列表后重新核对",
+            )
+            .replace("请用 deck run show 查看", "请刷新任务列表后重新核对或比对")
     }
 
     pub fn to_json(&self, step: Option<&str>, for_http: bool) -> Value {

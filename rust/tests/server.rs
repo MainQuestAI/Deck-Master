@@ -2829,3 +2829,118 @@ fn http_serves_uppercase_legacy_and_newly_imported_case_variant_pngs_as_image_pn
     // Original legacy uppercase filename remains untouched on disk.
     assert!(path.join(".deck/files").join(&legacy_name).is_file());
 }
+
+#[test]
+fn http_missing_review_and_run_hints_omit_cli_commands_and_keep_regression_recovery() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, "网页错误提示".into()).unwrap();
+    edit(
+        path,
+        1,
+        json!({"order":["p1"],"pages":[{"id":"p1","purpose":"说明","layout":"单栏","kind":"explanation","content":{"title":"首页"}}]}),
+    );
+    let service = Service::start(path);
+
+    // 1. Two missing-review HTTP paths return 404 without CLI command text.
+    for (method, url) in [
+        ("GET", "/api/reviews/999"),
+        ("POST", "/api/reviews/999/resolve"),
+    ] {
+        let reply = service.request(method, url, &[], "");
+        assert_eq!(reply.status, 404, "{method} {url}");
+        let body = reply.json();
+        assert_eq!(body["code"], "missing");
+        let msg = body["message"].as_str().unwrap();
+        assert_eq!(msg, body["error"].as_str().unwrap());
+        assert!(!msg.contains("deck "), "{method} {url}: {msg}");
+        assert!(!body["next"].as_str().unwrap().contains("deck "));
+    }
+
+    // 2. Three missing-run HTTP paths return 400 without CLI command text.
+    for (method, url) in [
+        ("GET", "/api/runs/999"),
+        ("POST", "/api/runs/999/cancel"),
+        ("POST", "/api/runs/999/adopt/p1"),
+    ] {
+        let reply = service.request(method, url, &[], "");
+        assert_eq!(reply.status, 400, "{method} {url}");
+        let body = reply.json();
+        assert_eq!(body["code"], "input");
+        let msg = body["message"].as_str().unwrap();
+        assert_eq!(msg, body["error"].as_str().unwrap());
+        assert!(!msg.contains("deck "), "{method} {url}: {msg}");
+        assert!(!body["next"].as_str().unwrap().contains("deck "));
+    }
+
+    // 3. Regression scenarios: unbuilt export, replaced candidate (409), missing native adopt note (400), save conflict (409).
+    let unbuilt = service.request(
+        "GET",
+        "/api/export/pptx",
+        &[("Accept", "application/json")],
+        "",
+    );
+    assert_eq!(unbuilt.status, 400);
+    assert!(
+        !unbuilt.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("deck ")
+    );
+
+    let mut store = Store::open(path).unwrap();
+    let cand1 = store.add_file(b"cand1", "native.json").unwrap();
+    let cand2 = store.add_file(b"cand2", "native.json").unwrap();
+    let tx = store.transaction().unwrap();
+    tx.execute("INSERT INTO runs(kind,status) VALUES ('native','open')", [])
+        .unwrap();
+    let run_id = tx.last_insert_rowid();
+    tx.execute(
+        "INSERT INTO run_pages(run_id,page_id,basis,status,result_file) VALUES (?,'p1','b','unadopted',?)",
+        rusqlite::params![run_id, cand2],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+
+    let replaced = service.request(
+        "POST",
+        &format!("/api/runs/{run_id}/adopt/p1"),
+        &[],
+        &json!({"expected_file": cand1, "note": "检查候选"}).to_string(),
+    );
+    assert_eq!(replaced.status, 409);
+    assert!(
+        !replaced.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("deck ")
+    );
+
+    let no_note = service.request(
+        "POST",
+        &format!("/api/runs/{run_id}/adopt/p1"),
+        &[],
+        &json!({"expected_file": cand2}).to_string(),
+    );
+    assert_eq!(no_note.status, 400);
+    assert!(
+        !no_note.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("--note")
+    );
+
+    // Save conflict preserves top-level {base, submitted, conflicts}.
+    edit(path, 2, json!({"pages":[{"id":"p1","notes":"远端改稿"}]}));
+    let conflict = service.request(
+        "PUT",
+        "/api/deck?base=2",
+        &[],
+        &json!({"pages":[{"id":"p1","notes":"本地草稿"}]}).to_string(),
+    );
+    assert_eq!(conflict.status, 409);
+    let cjson = conflict.json();
+    assert_eq!(cjson["base"], 2);
+    assert_eq!(cjson["submitted"]["pages"][0]["notes"], "本地草稿");
+    assert_eq!(cjson["conflicts"][0]["unit"], "pages/p1");
+}
