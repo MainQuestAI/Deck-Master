@@ -325,7 +325,7 @@ enum RunCommand {
         page: String,
         #[arg(
             long,
-            help = "已看过的候选文件名（run result 的 file）；候选更新后请重新比对"
+            help = "已看过的候选文件名（本次取 run result 的 file，续作取 run show 的 result_file）；冲突后请重看候选"
         )]
         expected_file: Option<String>,
         #[arg(

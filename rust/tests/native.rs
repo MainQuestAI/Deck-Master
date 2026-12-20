@@ -669,6 +669,145 @@ fn cli_adopt_can_bind_the_comparison_note_to_the_previewed_candidate() {
 }
 
 #[test]
+fn native_task_adopt_example_binds_run_page_expected_file_and_works_with_custom_prefix() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("proj");
+    ops::new(&path, "合成作品".into()).unwrap();
+    edit(
+        &path,
+        json!({"order":["p1"],"pages":[{"id":"p1","content":{"title":"Alpha"}}]}),
+    );
+    attach_originals(&path, &["p1"]);
+    allow_runs(&path);
+
+    // Mirror an isolated non-default prefix binary path.
+    let prefix_bin = temp.path().join("custom-prefix/bin");
+    std::fs::create_dir_all(&prefix_bin).unwrap();
+    let custom_deck = prefix_bin.join("deck");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_deck"), &custom_deck).unwrap();
+
+    let run_custom = |args: &[&str]| {
+        let mut cmd = std::process::Command::new(&custom_deck);
+        cmd.arg("--project").arg(&path).args(args);
+        if let Ok(py) = std::env::var("DECK_TOOLS_PYTHON") {
+            cmd.env("DECK_TOOLS_PYTHON", py);
+        }
+        cmd.output().unwrap()
+    };
+
+    let started: Value =
+        serde_json::from_slice(&run_custom(&["run", "start", "native", "--pages", "p1"]).stdout)
+            .unwrap();
+    let run_id = started["runs"][0]["id"].as_i64().unwrap();
+    let run_text = run_id.to_string();
+    let work = Path::new(started["runs"][0]["pages"][0]["work"].as_str().unwrap());
+    let task = std::fs::read_to_string(work.join("task.md")).unwrap();
+
+    assert!(task.contains(&format!(
+        "deck run adopt {run_text} p1 --expected-file <file> --note"
+    )));
+    assert!(task.contains("run result 返回的 file"));
+    assert!(task.contains(&format!("deck run show {run_text}")));
+    assert!(task.contains("result_file"));
+    assert!(task.contains("<prefix>/bin/deck"));
+    assert!(task.contains("退出码 5"));
+
+    // 1. Normal candidate A adopts cleanly via custom prefix.
+    seed_native_candidate(&path, run_id, "p1", [40, 30, 500, 48], [24, 24, 10, 36]);
+    let shown_a: Value =
+        serde_json::from_slice(&run_custom(&["run", "show", &run_text]).stdout).unwrap();
+    let file_a = shown_a["runs"][0]["pages"][0]["result_file"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let adopt_a = run_custom(&[
+        "run",
+        "adopt",
+        &run_text,
+        "p1",
+        "--expected-file",
+        &file_a,
+        "--note",
+        "标题位置与左侧竖条对齐原图",
+    ]);
+    assert!(adopt_a.status.success());
+    let after_a: Value = serde_json::from_slice(&run_custom(&["get"]).stdout).unwrap();
+    let adopted_a_file = after_a["deck"]["pages"][0]["native"]["file"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let adopted_a_pack: Value = serde_json::from_slice(
+        &std::fs::read(Store::open(&path).unwrap().file(&adopted_a_file).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(adopted_a_pack["plan"]["ops"][0]["bbox"][0], 40);
+
+    // 2. New run: submit candidate A, replace with B; stale expected_file=A exits 5 without changing page.
+    let run2: Value =
+        serde_json::from_slice(&run_custom(&["run", "start", "native", "--pages", "p1"]).stdout)
+            .unwrap();
+    let run2_id = run2["runs"][0]["id"].as_i64().unwrap();
+    let run2_text = run2_id.to_string();
+    seed_native_candidate(&path, run2_id, "p1", [60, 30, 500, 48], [24, 24, 10, 36]);
+    let shown_2a: Value =
+        serde_json::from_slice(&run_custom(&["run", "show", &run2_text]).stdout).unwrap();
+    let file_2a = shown_2a["runs"][0]["pages"][0]["result_file"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    seed_native_candidate(&path, run2_id, "p1", [80, 30, 500, 48], [24, 24, 10, 36]);
+    let stale_adopt = run_custom(&[
+        "run",
+        "adopt",
+        &run2_text,
+        "p1",
+        "--expected-file",
+        &file_2a,
+        "--note",
+        "仍引用旧候选 A",
+    ]);
+    assert_eq!(stale_adopt.status.code(), Some(5));
+    let unchanged: Value = serde_json::from_slice(&run_custom(&["get"]).stdout).unwrap();
+    assert_eq!(unchanged["version"], after_a["version"]);
+    assert_eq!(
+        unchanged["deck"]["pages"][0]["native"]["file"],
+        adopted_a_file
+    );
+
+    // 3. Re-read result_file from run show and adopt B with updated comparison note.
+    let shown_b: Value =
+        serde_json::from_slice(&run_custom(&["run", "show", &run2_text]).stdout).unwrap();
+    let file_b = shown_b["runs"][0]["pages"][0]["result_file"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(file_2a, file_b);
+    let adopt_b = run_custom(&[
+        "run",
+        "adopt",
+        &run2_text,
+        "p1",
+        "--expected-file",
+        &file_b,
+        "--note",
+        "标题右移避开左侧色条，与最新并排图一致",
+    ]);
+    assert!(adopt_b.status.success());
+    let after_b: Value = serde_json::from_slice(&run_custom(&["get"]).stdout).unwrap();
+    let adopted_b_file = after_b["deck"]["pages"][0]["native"]["file"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_ne!(adopted_b_file, adopted_a_file);
+    let adopted_b_pack: Value = serde_json::from_slice(
+        &std::fs::read(Store::open(&path).unwrap().file(&adopted_b_file).unwrap()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(adopted_b_pack["plan"]["ops"][0]["bbox"][0], 80);
+}
+
+#[test]
 fn boilerplate_note_warns_without_blocking_adopt_and_blank_note_still_exits_2() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path();
