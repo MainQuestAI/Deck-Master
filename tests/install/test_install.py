@@ -512,6 +512,58 @@ def test_successful_validation_removes_only_its_temporary_probe(tmp_path: Path) 
     assert sentinel.read_text() == "keep this"
 
 
+@pytest.mark.parametrize("fail_at", ["new", "material"])
+def test_validation_probe_failure_cleans_temp_dir_and_preserves_existing_install(tmp_path: Path, fail_at: str) -> None:
+    prefix = tmp_path / "prefix"
+    roles = tmp_path / "roles"
+    ok_env = _stub_env(tmp_path)
+    first = _run(["--prefix", str(prefix), "--skills-root", str(roles)], env=ok_env)
+    assert first.returncode == 0, first.stderr
+    previous_current = (prefix / "share/deck/current").readlink()
+
+    # Build a failing stub cargo whose installed deck fails at either `new` or `material add`.
+    fail_root = tmp_path / f"fail-{fail_at}"
+    fail_root.mkdir()
+    fail_bin = _stub_tools(fail_root)
+    (fail_bin / "cargo").write_text(
+        f"""#!/bin/sh
+while [ "$1" != "--root" ]; do shift; done
+mkdir -p "$2/bin"
+cat <<'DECK' > "$2/bin/deck"
+#!/bin/sh
+if [ "$1" = new ] && [ "{fail_at}" = new ]; then
+  echo "injected probe new failure" >&2
+  exit 23
+fi
+if [ "$3" = material ] && [ "{fail_at}" = material ]; then
+  echo "injected probe material failure" >&2
+  exit 29
+fi
+exit 0
+DECK
+chmod +x "$2/bin/deck"
+""",
+        encoding="utf-8",
+    )
+    (fail_bin / "cargo").chmod(0o755)
+
+    temporary = tmp_path / f"tmp-{fail_at}"
+    temporary.mkdir()
+    sentinel = temporary / "unrelated.txt"
+    sentinel.write_text("do not delete", encoding="utf-8")
+    fail_env = {"PATH": f"{fail_bin}:{os.environ['PATH']}", "TMPDIR": str(temporary)}
+
+    failed = _run(["--prefix", str(prefix), "--skills-root", str(roles)], env=fail_env)
+    expected_rc = 23 if fail_at == "new" else 29
+    assert failed.returncode == expected_rc, failed.stderr
+    assert f"injected probe {fail_at} failure" in failed.stderr
+    assert list(temporary.iterdir()) == [sentinel]
+    assert sentinel.read_text(encoding="utf-8") == "do not delete"
+    assert (prefix / "share/deck/current").readlink() == previous_current
+    still_runs = subprocess.run([str(prefix / "bin/deck"), "doctor"], capture_output=True, text=True, check=False)
+    assert still_runs.returncode == 0, still_runs.stderr
+
+
 def _make_prebuilt_bundle(tmp_path: Path, *, lock: bool = True) -> tuple[Path, Path]:
     import hashlib
     import tarfile

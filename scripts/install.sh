@@ -537,11 +537,13 @@ for role in ("deck-master", "deck-content", "deck-design", "deck-review"):
         assert (directory / name).resolve() == root / "deck-skill" / name
 ' "$installation"
   probe_project=$(mktemp -d "${TMPDIR:-/tmp}/deck-install-check.XXXXXXXX")
+  trap 'rc=$?; rm -rf -- "$probe_project"; install_failed "$rc"' ERR
   printf 'Deck installation material check' > "$probe_project/source.txt"
   env -u DECK_TOOLS_PYTHON -u PYTHONPATH "$installation/bin/deck" new "$probe_project" >/dev/null
   env -u DECK_TOOLS_PYTHON -u PYTHONPATH "$installation/bin/deck" --project "$probe_project" material add "$probe_project/source.txt" |
     "$venv_dir/bin/python" -c 'import json,sys; assert json.load(sys.stdin)["extraction"]["text"] == "Deck installation material check"'
   run rm -rf -- "$probe_project"
+  trap install_failed ERR
 fi
 
 # Normal upgrades only replace this pointer; the prepared venv never moves.
