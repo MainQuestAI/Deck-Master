@@ -224,17 +224,33 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           NOTES_FILE="docs/releases/${TAG#v}.md"
+          PRERELEASE_ARGS=()
+          case "$TAG" in
+            *-*) PRERELEASE_ARGS=(--prerelease --latest=false) ;;
+          esac
           if gh api "repos/$GH_REPO/releases/tags/$TAG" >/dev/null 2>release-error.txt; then
             gh release upload "$TAG" release-assets/* --clobber
+            EDIT_ARGS=()
+            if [ "${#PRERELEASE_ARGS[@]}" -gt 0 ]; then
+              EDIT_ARGS+=("${PRERELEASE_ARGS[@]}")
+            fi
             if [ -f "$NOTES_FILE" ]; then
-              gh release edit "$TAG" --notes-file "$NOTES_FILE"
+              EDIT_ARGS+=(--notes-file "$NOTES_FILE")
+            fi
+            if [ "${#EDIT_ARGS[@]}" -gt 0 ]; then
+              gh release edit "$TAG" "${EDIT_ARGS[@]}"
             fi
           elif grep -q 'HTTP 404' release-error.txt; then
-            if [ -f "$NOTES_FILE" ]; then
-              gh release create "$TAG" release-assets/* --title "Deck Master $TAG" --notes-file "$NOTES_FILE"
-            else
-              gh release create "$TAG" release-assets/* --title "Deck Master $TAG" --generate-notes
+            CREATE_ARGS=(--title "Deck Master $TAG")
+            if [ "${#PRERELEASE_ARGS[@]}" -gt 0 ]; then
+              CREATE_ARGS+=("${PRERELEASE_ARGS[@]}")
             fi
+            if [ -f "$NOTES_FILE" ]; then
+              CREATE_ARGS+=(--notes-file "$NOTES_FILE")
+            else
+              CREATE_ARGS+=(--generate-notes)
+            fi
+            gh release create "$TAG" release-assets/* "${CREATE_ARGS[@]}"
           else
             cat release-error.txt >&2
             exit 1
