@@ -1389,3 +1389,32 @@ def test_legacy_raw_theme_is_cleaned_on_use_without_modifying_it(sample, count):
     with zipfile.ZipFile(output) as archive:
         assert 'ppt/tags/tag1.xml' not in archive.namelist()
         assert 'ppt/media/unused.bin' not in archive.namelist()
+
+
+@pytest.mark.parametrize('failure', ['missing_tool', 'renderer_error'])
+def test_svg_png_fallback_warnings_record_source_page_for_same_named_icons(sample, monkeypatch, failure):
+    import importlib
+    from deck_tools.render import NeedsTool, RendererError
+
+    native_generate = importlib.import_module('deck_tools.native.generate')
+    work, page, plan = sample
+    second = _second_page(page, plan)
+    native_generate._render_svg_png_cached.cache_clear()
+    if failure == 'missing_tool':
+        def fail_render(_svg, _extent):
+            raise NeedsTool('找不到 rsvg-convert')
+    else:
+        def fail_render(_svg, _extent):
+            raise RendererError('rsvg-convert exited 1')
+    monkeypatch.setattr(native_generate, '_render_svg_png', fail_render)
+
+    result = native.assemble({'work': str(work), 'pages': [page, second]})
+    warnings = [w for w in result['findings'].get('warnings', []) if w.get('code') == 'svg_png_fallback']
+    assert len(warnings) == 2
+    assert [w['page_id'] for w in warnings] == [page['id'], second['id']]
+    assert len({w['part'] for w in warnings}) == 1
+    assert all(w['part'] and w['detail'] for w in warnings)
+    if failure == 'missing_tool':
+        assert all('rsvg-convert' in w['detail'] for w in warnings)
+    else:
+        assert all('重新构建' in w['detail'] for w in warnings)

@@ -30,10 +30,18 @@ function ContentReviewSummary({ title, review, getPage, getPageNumStr, openPage 
 
 const MAX_INLINE_WARNING_PAGES = 6;
 
-export function groupDeliveryWarnings(warnings) {
+export function collectBuildWarnings(record) {
+  if (!record || typeof record !== 'object') return [];
+  const top = Array.isArray(record.warnings) ? record.warnings : [];
+  const nested = Array.isArray(record.findings?.warnings) ? record.findings.warnings : [];
+  return [...top, ...nested];
+}
+
+export function groupDeliveryWarnings(warnings, { buildId } = {}) {
   if (!Array.isArray(warnings) || warnings.length === 0) return [];
   const grouped = [];
   const sharedByGroup = new Map();
+  const deduped = new Map();
   for (const item of warnings) {
     if (!item || typeof item !== 'object') continue;
     const rawPages = Array.isArray(item.pages) ? item.pages : item.page_id ? [item.page_id] : [];
@@ -55,14 +63,57 @@ export function groupDeliveryWarnings(warnings) {
         }
       }
     } else {
-      grouped.push({ ...item, pages: rawPages });
+      const increment = Number.isInteger(item.count) && item.count > 0 ? item.count : 1;
+      const scopeBuild = item.build_id ?? buildId ?? '';
+      const scopePage = item.page_id ? String(item.page_id) : rawPages.join(',');
+      const scopePart = item.part || item.element || '';
+      const scopeText = item.message || item.detail || '';
+      const key = JSON.stringify([scopeBuild, item.code || '', scopePage, scopePart, scopeText]);
+      let bucket = deduped.get(key);
+      if (!bucket) {
+        bucket = { ...item, pages: rawPages, count: increment };
+        deduped.set(key, bucket);
+        grouped.push(bucket);
+      } else {
+        bucket.count += increment;
+      }
     }
   }
   return grouped;
 }
 
-function formatDeliveryWarning(item, getPage, getPageNumStr) {
-  if (item.message) return item.message;
+function buildPageLocationLabel(pageId, buildPages) {
+  if (!pageId) return '历史构建未记录来源页，无法定位页码';
+  const info = buildPages?.get(pageId);
+  if (info) {
+    const parts = [];
+    if (info.source_order != null) parts.push(`构建时原稿第 ${info.source_order} 页`);
+    if (info.pptx_slide != null) parts.push(`成品第 ${info.pptx_slide} 页`);
+    if (parts.length > 0) return parts.join('（') + (parts.length > 1 ? '）' : '');
+  }
+  return `来源页 ${pageId}（本次构建记录未含成品页码）`;
+}
+
+function withRebuildGuidance(text) {
+  const cleaned = String(text || '').trim();
+  if (!cleaned) return 'SVG 图标备用图未能渲染，已保留透明占位。请检查 rsvg-convert 与图标文件后重新构建。';
+  if (cleaned.includes('重新构建')) return cleaned;
+  const separator = /[。！？.!?]$/.test(cleaned) ? '' : '。';
+  return `${cleaned}${separator}请检查 rsvg-convert 与图标文件后重新构建。`;
+}
+
+function formatDeliveryWarning(item, getPage, getPageNumStr, buildPages) {
+  const countText = item.count > 1 ? `出现 ${item.count} 次` : '';
+  const partText = item.part ? `对象 ${item.part}` : '';
+  if (item.code === 'svg_png_fallback') {
+    const location = buildPageLocationLabel(item.page_id, buildPages);
+    const body = withRebuildGuidance(item.message || item.detail);
+    return [location, partText, countText, body].filter(Boolean).join(' · ');
+  }
+  if (item.message) {
+    const extras = [partText, countText].filter(Boolean);
+    return extras.length > 0 ? `${item.message}（${extras.join('，')}）` : item.message;
+  }
   if (item.code === 'stale_image') {
     const label = item.page_id
       ? (getPage(item.page_id) ? `第 ${getPageNumStr(item.page_id)} 页` : `页面 ${item.page_id}`)
@@ -72,7 +123,41 @@ function formatDeliveryWarning(item, getPage, getPageNumStr) {
   if (item.code === 'shared_layout') {
     return '多页复用相同结构，请核对整稿节奏';
   }
+  if (item.detail) {
+    const location = item.page_id ? buildPageLocationLabel(item.page_id, buildPages) : '';
+    return [location, partText, countText, item.detail].filter(Boolean).join(' · ');
+  }
   return item.code || '交付提示';
+}
+
+function DeliveryWarningsPanel({ title, ariaLabel, record, getPage, getPageNumStr, openPage }) {
+  const warnings = groupDeliveryWarnings(collectBuildWarnings(record), { buildId: record?.id });
+  if (warnings.length === 0) return null;
+  const buildPages = new Map((record?.pages || []).map(page => [page.page_id, page]));
+  return <div className="s4-panel" aria-label={ariaLabel}>
+    <h3>{title}</h3>
+    <ul>{warnings.map((item, index) => {
+      const visiblePages = (item.pages || []).filter(pageId => getPage(pageId));
+      const inlinePages = visiblePages.slice(0, MAX_INLINE_WARNING_PAGES);
+      const extraPages = visiblePages.slice(MAX_INLINE_WARNING_PAGES);
+      return <li key={index}>
+        <span>{formatDeliveryWarning(item, getPage, getPageNumStr, buildPages)}</span>
+        {inlinePages.map(pageId => (
+          <button key={pageId} type="button" className="button tiny quiet" onClick={() => openPage(pageId)}>查看第 {getPageNumStr(pageId)} 页</button>
+        ))}
+        {extraPages.length > 0 && (
+          <details className="warning-pages-more">
+            <summary>展开其余 {extraPages.length} 页</summary>
+            <div className="row">
+              {extraPages.map(pageId => (
+                <button key={pageId} type="button" className="button tiny quiet" onClick={() => openPage(pageId)}>查看第 {getPageNumStr(pageId)} 页</button>
+              ))}
+            </div>
+          </details>
+        )}
+      </li>;
+    })}</ul>
+  </div>;
 }
 
 function ReadbackFindings({ result, loading }) {
@@ -111,7 +196,9 @@ export default function DeliveryView() {
     : buildResult?.content_review
       ? { title: '默认构建来源版本内容审阅', review: buildResult.content_review }
       : null;
-  const warnings = groupDeliveryWarnings(downloadStatus?.warnings ?? buildResult?.warnings ?? []);
+  const snapshotWarningTitle = downloadSnapshot?.kind === 'build'
+    ? (downloadStatus?.id != null ? `最近构建 #${downloadStatus.id} 的交付警告` : '最近构建的交付警告')
+    : (downloadStatus?.id != null ? `最近下载快照 #${downloadStatus.id} 的交付警告` : '最近下载快照的交付警告');
   const hasDownloadablePptx = Boolean(defaultBuild || buildResult);
   const empty = workspace.artifact_status?.build_mode === 'empty';
   const pages = workspace.deck.pages;
@@ -136,35 +223,30 @@ export default function DeliveryView() {
       {buildError && <p role="alert">回读结果不可读取：{buildError}</p>}
       {buildLoading && <p role="status">{buildResult ? `正在刷新构建回读；暂留构建 #${buildResult.id}（来源版本 ${buildResult.version_id}）的历史结果。` : '正在读取构建回读…'}</p>}
       {buildResult && <p>来源版本 {buildResult.version_id} · <time dateTime={buildResult.created_at} title={buildResult.created_at}>{formatTimestamp(buildResult.created_at)}</time> · {buildResult.readback_available === false ? '导入成品没有构建回读' : buildResult.readback_matches_current === true ? '该次检查输入仍匹配；未重新执行检查' : '历史检查，不代表当前正文已检查'}</p>}
-      {downloadStatus && <><h3>最近构建或下载的状态</h3><ArtifactStatus status={downloadStatus} /></>}
+      {downloadStatus && <>
+        <h3>最近构建或下载的状态</h3>
+        <ArtifactStatus status={downloadStatus} />
+        <DeliveryWarningsPanel
+          title={snapshotWarningTitle}
+          ariaLabel="最近构建或下载的交付警告"
+          record={downloadStatus}
+          getPage={getPage}
+          getPageNumStr={getPageNumStr}
+          openPage={openPage}
+        />
+      </>}
       <ContentReviewSummary title="当前作品内容审阅" review={liveContentReview} getPage={getPage} getPageNumStr={getPageNumStr} openPage={openPage} />
       {snapshotReview && (
         <ContentReviewSummary title={snapshotReview.title} review={snapshotReview.review} getPage={getPage} getPageNumStr={getPageNumStr} openPage={openPage} />
       )}
-      {warnings.length > 0 && <div className="s4-panel" aria-label="交付警告">
-        <h3>交付警告</h3>
-        <ul>{warnings.map((item, index) => {
-          const visiblePages = (item.pages || []).filter(pageId => getPage(pageId));
-          const inlinePages = visiblePages.slice(0, MAX_INLINE_WARNING_PAGES);
-          const extraPages = visiblePages.slice(MAX_INLINE_WARNING_PAGES);
-          return <li key={index}>
-            <span>{formatDeliveryWarning(item, getPage, getPageNumStr)}</span>
-            {inlinePages.map(pageId => (
-              <button key={pageId} type="button" className="button tiny quiet" onClick={() => openPage(pageId)}>查看第 {getPageNumStr(pageId)} 页</button>
-            ))}
-            {extraPages.length > 0 && (
-              <details className="warning-pages-more">
-                <summary>展开其余 {extraPages.length} 页</summary>
-                <div className="row">
-                  {extraPages.map(pageId => (
-                    <button key={pageId} type="button" className="button tiny quiet" onClick={() => openPage(pageId)}>查看第 {getPageNumStr(pageId)} 页</button>
-                  ))}
-                </div>
-              </details>
-            )}
-          </li>;
-        })}</ul>
-      </div>}
+      <DeliveryWarningsPanel
+        title="交付警告"
+        ariaLabel="交付警告"
+        record={buildResult}
+        getPage={getPage}
+        getPageNumStr={getPageNumStr}
+        openPage={openPage}
+      />
     </section>
     <h2>制作任务</h2>
     {!runs.length && <p className="s4-empty">暂无制作任务。Host 开始制作后，进度将在这里显示。</p>}
