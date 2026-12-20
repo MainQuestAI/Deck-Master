@@ -124,6 +124,53 @@ def test_default_dry_run_prints_four_entry_plan_without_writing(tmp_path: Path) 
     assert not prefix.exists() and not root.exists()
 
 
+def test_source_install_uses_requirements_lock_and_preserves_old_install_when_missing(tmp_path: Path) -> None:
+    prefix = tmp_path / "prefix"
+    roles = tmp_path / "roles"
+    env = _stub_env(tmp_path)
+
+    dry = _run(["--dry-run", "--prefix", str(prefix), "--skills-root", str(roles)], env=env)
+    assert dry.returncode == 0, dry.stderr
+    assert f"-m pip install -r {REPO / 'deck-tools/requirements.lock'}" in dry.stdout
+    assert f"-m pip install --no-deps {REPO / 'deck-tools'}" in dry.stdout
+
+    # First perform a valid install so we can confirm a missing lock file keeps current intact.
+    ok = _run(["--prefix", str(prefix), "--skills-root", str(roles)], env=env)
+    assert ok.returncode == 0, ok.stderr
+    previous_current = (prefix / "share/deck/current").readlink()
+
+    # Create a minimal synthetic checkout copy without deck-tools/requirements.lock.
+    fake_repo = tmp_path / "repo-no-lock"
+    (fake_repo / "scripts").mkdir(parents=True)
+    shutil.copy2(SCRIPT, fake_repo / "scripts/install.sh")
+    shutil.copytree(SOURCE, fake_repo / "deck-skill", symlinks=True)
+    for d in ("rust", "deck-tools", "frontend"):
+        (fake_repo / d).mkdir()
+    merged = os.environ.copy()
+    merged.update(env)
+    missing = subprocess.run(
+        [str(fake_repo / "scripts/install.sh"), "--from-source", "--prefix", str(prefix), "--skills-root", str(roles)],
+        cwd=str(fake_repo),
+        text=True,
+        capture_output=True,
+        env=merged,
+        check=False,
+    )
+    assert missing.returncode == 2
+    assert "requirements.lock" in missing.stderr
+    assert (prefix / "share/deck/current").readlink() == previous_current
+    still_runs = subprocess.run([str(prefix / "bin/deck"), "doctor"], capture_output=True, text=True, check=False)
+    assert still_runs.returncode == 0, still_runs.stderr
+
+    # Verify checked-in lock pins every runtime dependency declared in deck-tools/pyproject.toml.
+    lock_names = {
+        line.split("==", 1)[0].strip().lower()
+        for line in (REPO / "deck-tools/requirements.lock").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    }
+    assert {"python-pptx", "pillow", "lxml"}.issubset(lock_names)
+
+
 def test_script_is_executable() -> None:
     assert SCRIPT.stat().st_mode & stat.S_IXUSR
 

@@ -225,6 +225,10 @@ if [ "$mode" = source ]; then
     echo "install.sh: 找不到 ${repo_root}/deck-tools" >&2
     exit 2
   }
+  [ -f "${repo_root}/deck-tools/requirements.lock" ] || {
+    echo "install.sh: 找不到 ${repo_root}/deck-tools/requirements.lock；源码安装需要依赖锁文件以与发行包保持一致" >&2
+    exit 2
+  }
   [ -d "${repo_root}/frontend" ] || {
     echo "install.sh: 找不到 ${repo_root}/frontend" >&2
     exit 2
@@ -405,7 +409,8 @@ if [ "$mode" = source ]; then
   else
     run python3.12 -m venv "$venv_dir"
   fi
-  run "$venv_dir/bin/python" -m pip install "${repo_root}/deck-tools"
+  run "$venv_dir/bin/python" -m pip install -r "${repo_root}/deck-tools/requirements.lock"
+  run "$venv_dir/bin/python" -m pip install --no-deps "${repo_root}/deck-tools"
   run cp -R "$skill_target" "$installation/deck-skill"
 else
   if [ "$dry_run" -eq 1 ]; then
