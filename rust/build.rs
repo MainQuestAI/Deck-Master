@@ -12,8 +12,10 @@ fn embed(root: &Path, directory: &Path, source: &mut String) -> io::Result<()> {
                 path.display()
             )));
         } else if kind.is_dir() {
+            println!("cargo:rerun-if-changed={}", path.display());
             embed(root, &path, source)?;
         } else if kind.is_file() {
+            println!("cargo:rerun-if-changed={}", path.display());
             let name = path.strip_prefix(root).map_err(io::Error::other)?;
             let name = name.to_string_lossy().replace('\\', "/");
             source.push_str(&format!(

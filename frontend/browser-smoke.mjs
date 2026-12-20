@@ -222,7 +222,7 @@ try {
   assert.ok(readFileSync(nativeBuild.path).length > 0);
   await page.screenshot({ path: join(output, 'delivery.png'), fullPage: true });
   await context.close();
-  console.log(JSON.stringify({ deck, output, observations }, null, 2));
+  console.log(JSON.stringify({ deck, browser_version: browser.version(), output, observations }, null, 2));
 } catch (error) {
   const page = browser?.contexts()[0]?.pages()[0];
   if (page) { await page.screenshot({path:join(output,'failure.png'),fullPage:true}); writeFileSync(join(output,'failure.html'),await page.content()); }
