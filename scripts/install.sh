@@ -7,22 +7,21 @@ set -Eeuo pipefail
 
 usage() {
   cat <<'EOF'
-用法：install.sh [--prefix DIR] [--skills-root DIR] [--version TAG] [--archive PATH|URL] [--sha256 PATH|HEX] [--from-source] [--dry-run]
+用法：install.sh [--prefix DIR] [--skills-root DIR] [--version TAG] [--archive PATH|URL] [--sha256 PATH|URL|HEX] [--from-source] [--dry-run]
 
 安装 deck、独立的 deck-tools 环境和四个 Codex 职责入口。
 
-  --prefix DIR          CLI 安装根目录（默认 ~/.local）
-  --skills-root DIR     技能根目录（默认 ~/.codex/skills）
-  --version TAG         改为下载该标签的预编译包（当前公开 Release 还没有附件）
-  --archive PATH|URL    使用指定的预编译压缩包（本地路径或 https URL）
-  --sha256 PATH|HEX     预编译压缩包的 SHA-256 校验文件或 64 位摘要
-  --from-source         从本地源码编译安装（需要 cargo 与 npm；这也是默认行为）
-  --dry-run             打印计划并检查路径，不写入
+  --prefix DIR             CLI 安装根目录（默认 ~/.local）
+  --skills-root DIR        技能根目录（默认 ~/.codex/skills）
+  --version TAG            改为下载该标签的预编译包（如 v2.0.0-rc1、v2.0.0；无目标平台附件时改用 --from-source）
+  --archive PATH|URL       使用指定的预编译压缩包（本地路径或 https URL）
+  --sha256 PATH|URL|HEX    预编译压缩包的 SHA-256 本地清单路径、远程清单 URL（如 HTTPS SHA256SUMS）或 64 位摘要
+  --from-source            从本地源码编译安装（需要 cargo 与 npm；这也是默认行为）
+  --dry-run                打印计划并检查路径，不写入
 
 默认与 --from-source 相同，从本仓库源码编译，需要 Rust 与 Node。
-公开的 GitHub Release 还没有预编译附件，所以默认不会下载。
-已有压缩包时用 --archive；远程 URL 必须同时提供 --sha256，本地文件可以省略。
---version 会尝试下载该标签的预编译包。下载失败时请改回 --from-source。
+已有压缩包时用 --archive；远程 URL 必须同时提供 --sha256（本地清单路径、远程清单 URL 或 64 位摘要），本地文件可以省略。
+--version 会按当前平台（darwin-arm64 / linux-x86_64）下载该标签的预编译包；未传 --sha256 时默认配对同名 .sha256 URL，也可传同标签 HTTPS SHA256SUMS URL。下载失败或无目标平台包时请改回 --from-source。
 默认将 deck-master、deck-content、deck-design、deck-review 整个目录
 软链接到 ~/.codex/skills；--skills-root 更换目录。不再安装兼容入口 deck。
 EOF
@@ -72,7 +71,7 @@ while [ $# -gt 0 ]; do
       shift 2
       ;;
     --sha256)
-      [ $# -ge 2 ] || { echo "install.sh: --sha256 需要校验文件或 64 位 SHA-256 摘要" >&2; exit 2; }
+      [ $# -ge 2 ] || { echo "install.sh: --sha256 需要本地清单路径、远程清单 URL 或 64 位 SHA-256 摘要" >&2; exit 2; }
       sha256_spec=$2
       shift 2
       ;;
@@ -155,7 +154,7 @@ else
   case "$archive_spec" in
     http://*|https://*)
       if [ -z "$sha256_spec" ]; then
-        echo "install.sh: --archive 是远程 URL 时必须提供 --sha256（校验文件或 64 位摘要），不能跳过校验。本地文件可以省略 --sha256。请补上校验，或改用 --from-source 从源码安装。" >&2
+        echo "install.sh: --archive 是远程 URL 时必须提供 --sha256（本地清单路径、远程清单 URL 或 64 位摘要），不能跳过校验。本地文件可以省略 --sha256。请补上校验，或改用 --from-source 从源码安装。" >&2
         exit 2
       fi
       need curl

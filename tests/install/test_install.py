@@ -682,3 +682,61 @@ def test_prebuilt_checksum_selects_the_exact_archive(tmp_path, kind):
     else:
         assert result.returncode == 0, result.stderr
         _assert_roles(tmp_path / "roles")
+
+
+def test_help_and_missing_sha256_value_document_url_usage() -> None:
+    help_res = subprocess.run(
+        ["bash", str(SCRIPT), "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert help_res.returncode == 0, help_res.stderr
+    assert "--sha256 PATH|URL|HEX" in help_res.stdout
+    assert "SHA256SUMS" in help_res.stdout
+    assert "--from-source" in help_res.stdout
+
+    missing_res = subprocess.run(
+        ["bash", str(SCRIPT), "--sha256"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert missing_res.returncode == 2
+    assert "--sha256" in missing_res.stderr
+    assert "URL" in missing_res.stderr
+
+
+@pytest.mark.parametrize("tag", ["v2.0.0-rc1", "v2.0.0"])
+def test_release_notes_and_dry_run_paths_align_for_rc_and_ga(tmp_path: Path, tag: str) -> None:
+    prefix = tmp_path / f"prefix-{tag}"
+    skills = tmp_path / f"skills-{tag}"
+    sums_url = f"https://github.com/MainQuestAI/Deck-Master/releases/download/{tag}/SHA256SUMS"
+    result = _run(
+        [
+            "--version",
+            tag,
+            "--sha256",
+            sums_url,
+            "--prefix",
+            str(prefix),
+            "--skills-root",
+            str(skills),
+            "--dry-run",
+        ],
+        from_source=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "mode=prebuilt" in result.stdout
+    assert f"archive=https://github.com/MainQuestAI/Deck-Master/releases/download/{tag}/deck-master-{tag}-" in result.stdout
+    assert f"sha256={sums_url}" in result.stdout
+    assert not prefix.exists()
+    assert not skills.exists()
+
+    notes_path = REPO / "docs" / "releases" / f"{tag.removeprefix('v')}.md"
+    assert notes_path.is_file(), f"missing release notes file {notes_path}"
+    notes_text = notes_path.read_text(encoding="utf-8")
+    assert sums_url in notes_text
+    assert f"deck-master-{tag}-darwin-arm64.tar.gz" in notes_text
+    assert f"deck-master-{tag}-linux-x86_64.tar.gz" in notes_text
+    assert "--from-source" in notes_text
