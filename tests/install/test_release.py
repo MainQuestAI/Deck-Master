@@ -433,3 +433,64 @@ fi
     assert calls.read_text(encoding='utf-8').splitlines() == [
         f'api repos/synthetic/repo/releases/tags/{tag}'
     ]
+
+
+def test_release_bundle_assembly_excludes_platform_metadata_files(tmp_path):
+    import shutil
+    import sys
+    import tarfile
+
+    repo = Path(__file__).resolve().parents[2]
+    workflow = (repo / '.github/workflows/release.yml').read_text(encoding='utf-8')
+    tail = workflow.split('      - name: Assemble self-contained bundle\n', 1)[1]
+    body = tail.split('        run: |\n', 1)[1]
+    lines = []
+    for line in body.splitlines():
+        if line and not line.startswith('          '):
+            break
+        lines.append(line)
+    script = textwrap.dedent('\n'.join(lines)) + '\n'
+
+    # Prepare synthetic repo tree matching the bundle assembly inputs with nested OS metadata.
+    (tmp_path / 'rust/target/release').mkdir(parents=True)
+    fake_deck = tmp_path / 'rust/target/release/deck'
+    fake_deck.write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
+    fake_deck.chmod(0o755)
+    (tmp_path / 'dist/wheels').mkdir(parents=True)
+    (tmp_path / 'dist/wheels/deck_tools-2.0.0-py3-none-any.whl').write_bytes(b'wheel')
+    (tmp_path / 'deck-tools').mkdir(parents=True)
+    (tmp_path / 'deck-tools/requirements.lock').write_text('lxml==6.1.3\n', encoding='utf-8')
+    shutil.copytree(repo / 'deck-skill', tmp_path / 'deck-skill', symlinks=True)
+    (tmp_path / 'deck-skill/.DS_Store').write_bytes(b'junk')
+    (tmp_path / 'deck-skill/deck-content/.DS_Store').write_bytes(b'junk')
+    (tmp_path / 'deck-skill/assets/._logo.svg').write_bytes(b'junk')
+    (tmp_path / 'deck-skill/references/.keep').write_text('keep', encoding='utf-8')
+
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    (bin_dir / 'python3').symlink_to(sys.executable)
+    result = subprocess.run(
+        ['bash', '-e', '-c', script],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            'PATH': f'{bin_dir}:{os.environ["PATH"]}',
+            'GITHUB_EVENT_NAME': 'push',
+            'GITHUB_REF_TYPE': 'tag',
+            'GITHUB_REF_NAME': 'v2.0.0-rc1',
+            'TARGET': 'darwin-arm64',
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    archive = tmp_path / 'dist/deck-master-v2.0.0-rc1-darwin-arm64.tar.gz'
+    assert archive.is_file()
+    with tarfile.open(archive, 'r:gz') as tar:
+        names = tar.getnames()
+    basenames = [Path(n).name for n in names]
+    assert '.DS_Store' not in basenames
+    assert not any(b.startswith('._') for b in basenames)
+    assert 'deck-skill/references/.keep' in names
+    assert 'deck-skill/deck-master/SKILL.md' in names
+    assert (tmp_path / 'deck-skill/.DS_Store').exists()

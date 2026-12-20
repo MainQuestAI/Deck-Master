@@ -398,6 +398,20 @@ if [ "$dry_run" -eq 1 ]; then
   fi
 fi
 
+prune_platform_metadata() {
+  local target_dir=$1
+  "$host_python" - "$target_dir" <<'PRUNE_META'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+junk_names = {".DS_Store", "Thumbs.db", "desktop.ini"}
+for item in list(root.rglob("*")):
+    if item.is_symlink() or not item.is_file():
+        continue
+    if item.name in junk_names or item.name.startswith("._"):
+        item.unlink()
+PRUNE_META
+}
+
 phase=prepare
 run mkdir -p "$installation"
 if [ "$mode" = source ]; then
@@ -412,6 +426,9 @@ if [ "$mode" = source ]; then
   run "$venv_dir/bin/python" -m pip install -r "${repo_root}/deck-tools/requirements.lock"
   run "$venv_dir/bin/python" -m pip install --no-deps "${repo_root}/deck-tools"
   run cp -R "$skill_target" "$installation/deck-skill"
+  if [ "$dry_run" -eq 0 ]; then
+    prune_platform_metadata "$installation/deck-skill"
+  fi
 else
   if [ "$dry_run" -eq 1 ]; then
     plan download-and-verify "$archive_spec" "${sha256_spec:-<no-sha256>}"
@@ -482,6 +499,7 @@ VERIFY_SHA
     cp "$stage_dir/extracted/bin/deck" "$installation/bin/deck"
     chmod 755 "$installation/bin/deck"
     cp -R "$stage_dir/extracted/deck-skill" "$installation/deck-skill"
+    prune_platform_metadata "$installation/deck-skill"
     if [ "$venv_python" = uv ]; then
       uv venv --python 3.12 --seed "$venv_dir"
     else

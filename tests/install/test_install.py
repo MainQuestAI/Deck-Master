@@ -839,3 +839,92 @@ def test_release_notes_and_dry_run_paths_align_for_rc_and_ga(tmp_path: Path, tag
     assert f"deck-master-{tag}-darwin-arm64.tar.gz" in notes_text
     assert f"deck-master-{tag}-linux-x86_64.tar.gz" in notes_text
     assert "--from-source" in notes_text
+
+
+def test_source_and_prebuilt_installs_strip_os_metadata_without_touching_source_or_other_dotfiles(
+    tmp_path: Path,
+) -> None:
+    import hashlib
+    import tarfile
+
+    # Build a synthetic checkout copy whose deck-skill contains nested .DS_Store, ._ files, and a legitimate .keep file.
+    fake_repo = tmp_path / "repo"
+    (fake_repo / "scripts").mkdir(parents=True)
+    shutil.copy2(SCRIPT, fake_repo / "scripts/install.sh")
+    shutil.copytree(SOURCE, fake_repo / "deck-skill", symlinks=True)
+    for d in ("rust", "deck-tools", "frontend"):
+        (fake_repo / d).mkdir()
+    shutil.copy2(REPO / "deck-tools/requirements.lock", fake_repo / "deck-tools/requirements.lock")
+    junk_paths = [
+        fake_repo / "deck-skill/.DS_Store",
+        fake_repo / "deck-skill/deck-master/.DS_Store",
+        fake_repo / "deck-skill/references/._commands.md",
+    ]
+    for jp in junk_paths:
+        jp.write_bytes(b"junk")
+    legit_hidden = fake_repo / "deck-skill/references/.keep"
+    legit_hidden.write_text("keep", encoding="utf-8")
+
+    # 1. Source install strips OS metadata from installed copy while preserving source files and .keep.
+    src_prefix = tmp_path / "src-prefix"
+    src_roles = tmp_path / "src-roles"
+    src_stubs = tmp_path / "src-stubs"
+    src_stubs.mkdir()
+    merged = os.environ.copy()
+    merged.update(_stub_env(src_stubs))
+    src_res = subprocess.run(
+        [str(fake_repo / "scripts/install.sh"), "--from-source", "--prefix", str(src_prefix), "--skills-root", str(src_roles)],
+        cwd=str(fake_repo),
+        text=True,
+        capture_output=True,
+        env=merged,
+        check=False,
+    )
+    assert src_res.returncode == 0, src_res.stderr
+    _assert_roles(src_roles)
+    src_installed_skill = (src_prefix / "share/deck/current/deck-skill").resolve()
+    src_names = {p.name for p in src_installed_skill.rglob("*")}
+    assert ".DS_Store" not in src_names
+    assert not any(name.startswith("._") for name in src_names)
+    assert (src_installed_skill / "references/.keep").read_text(encoding="utf-8") == "keep"
+    for jp in junk_paths:
+        assert jp.exists(), "source checkout files must remain untouched"
+
+    # 2. Prebuilt install from a dirty archive also strips OS metadata while keeping roles and .keep.
+    stage = tmp_path / "dirty-bundle"
+    (stage / "bin").mkdir(parents=True)
+    (stage / "wheels").mkdir(parents=True)
+    deck_bin = stage / "bin/deck"
+    deck_bin.write_text("#!/bin/sh\nif [ \"$1\" = doctor ]; then echo '{\"status\":\"ready\"}'; fi\nexit 0\n")
+    deck_bin.chmod(0o755)
+    (stage / "wheels/deck_tools-2.0.0-py3-none-any.whl").write_bytes(b"fake-wheel")
+    (stage / "requirements.lock").write_text("lxml==6.1.3\n")
+    shutil.copytree(fake_repo / "deck-skill", stage / "deck-skill", symlinks=True)
+    # Remove synthetic non-AppleDouble ._ file before tarring so macOS BSD tar extraction does not reject invalid AppleDouble headers;
+    # source-install and release-assembly tests cover ._* directly, while this dirty archive tests .DS_Store / Thumbs.db.
+    (stage / "deck-skill/references/._commands.md").unlink()
+    (stage / "deck-skill/assets/Thumbs.db").write_bytes(b"junk")
+    archive = tmp_path / "deck-master-v2.0.0-dirty.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar:
+        for entry in ("bin", "wheels", "requirements.lock", "deck-skill"):
+            tar.add(stage / entry, arcname=entry)
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    sha_file = tmp_path / "deck-master-v2.0.0-dirty.tar.gz.sha256"
+    sha_file.write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
+
+    pre_prefix = tmp_path / "pre-prefix"
+    pre_roles = tmp_path / "pre-roles"
+    pre_stubs = tmp_path / "pre-stubs"
+    pre_stubs.mkdir()
+    pre_res = _run(
+        ["--archive", str(archive), "--sha256", str(sha_file), "--prefix", str(pre_prefix), "--skills-root", str(pre_roles)],
+        env={"PATH": _prebuilt_path(pre_stubs)},
+        from_source=False,
+    )
+    assert pre_res.returncode == 0, pre_res.stderr
+    _assert_roles(pre_roles)
+    pre_installed_skill = (pre_prefix / "share/deck/current/deck-skill").resolve()
+    pre_names = {p.name for p in pre_installed_skill.rglob("*")}
+    assert ".DS_Store" not in pre_names
+    assert not any(name.startswith("._") for name in pre_names)
+    assert (pre_installed_skill / "references/.keep").read_text(encoding="utf-8") == "keep"
