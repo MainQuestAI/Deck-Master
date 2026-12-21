@@ -1488,6 +1488,61 @@ def test_native_readback_flags_only_completely_occluded_title_by_later_opaque_re
     assert fixed['findings']['findings'] == []
 
 
+def test_native_title_occlusion_tolerates_sub_emu_rounding_without_false_positives(sample):
+    from hostenv import resolve_host_font
+
+    work, _page, _plan = sample
+    family = resolve_host_font()
+    default_canvas = {'slide_width_in': 13.333333333333334, 'slide_height_in': 7.5}
+
+    def run_case(name, title_box, rect_box):
+        plan_path = work / f'{name}.json'
+        native.write_json(
+            plan_path,
+            {
+                'schema': 'deck.native_plan.v1',
+                'page': 'p1',
+                'background': 'FFFFFF',
+                'canvas_px': {'w': 1376, 'h': 768},
+                'ops': [
+                    {
+                        'op': 'text',
+                        'text': 'Edge Title',
+                        'atom_id': 'atom:p1:title',
+                        'bbox': title_box,
+                        'size': 32,
+                        'font': family,
+                        'color': '111111',
+                    },
+                    {
+                        'op': 'shape',
+                        'type': 'rect',
+                        'bbox': rect_box,
+                        'fill': '112233',
+                    },
+                ],
+            },
+        )
+        page = {'id': 'p1', 'content': {'title': 'Edge Title'}, 'notes': '', 'plan': str(plan_path)}
+        pptx, _, _ = native.generate([page], work / f'{name}.pptx', mode='single', canvas=default_canvas)
+        return native.readback(pptx, [page])
+
+    # Full-slide cover where independent x/w rounding on 1376x768 differs by 1 EMU must still flag.
+    full_cover = run_case('full-cover', [60, 40, 1316, 728], [0, 0, 1376, 768])
+    assert full_cover['status'] == 'fail'
+    assert [f['code'] for f in full_cover['findings']] == ['title_occluded']
+
+    # Flush-edge cover ([2, 40, 100, 50] under [0, 0, 102, 90]) must also flag.
+    flush_cover = run_case('flush-cover', [2, 40, 100, 50], [0, 0, 102, 90])
+    assert flush_cover['status'] == 'fail'
+    assert [f['code'] for f in flush_cover['findings']] == ['title_occluded']
+
+    # Even 1 px uncovered on the right edge remains a partial overlap and must not flag.
+    partial = run_case('partial-1px', [2, 40, 100, 50], [0, 0, 101, 90])
+    assert partial['status'] == 'pass'
+    assert partial['findings'] == []
+
+
 @pytest.mark.render
 def test_native_title_occlusion_matches_real_rendered_pixels(sample):
     from hostenv import resolve_host_font

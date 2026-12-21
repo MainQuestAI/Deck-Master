@@ -572,6 +572,29 @@ def test_validation_probe_failure_cleans_temp_dir_and_preserves_existing_install
     fail_root = tmp_path / f"fail-{fail_at}"
     fail_root.mkdir()
     fail_bin = _stub_tools(fail_root)
+    # Run real JSON parsing on the material-probe check so piping a failing deck
+    # directly into python would reproduce pipefail exit-code clobbering.
+    (fail_bin / "uv").write_text(
+        f"""#!{sys.executable}
+import pathlib, sys
+if sys.argv[1:3] == ['python', 'find']:
+    print({sys.executable!r})
+    raise SystemExit(0)
+dest = pathlib.Path(sys.argv[-1]) / 'bin'
+dest.mkdir(parents=True)
+(dest / 'python').write_text(
+    '#!/bin/sh\\n'
+    'if [ "$1" = -c ] && case "$2" in *sys.stdin*) true ;; *) false ;; esac; then\\n'
+    '  exec {sys.executable} "$@"\\n'
+    'fi\\n'
+    'exit 0\\n',
+    encoding='utf-8',
+)
+(dest / 'python').chmod(0o755)
+""",
+        encoding="utf-8",
+    )
+    (fail_bin / "uv").chmod(0o755)
     (fail_bin / "cargo").write_text(
         f"""#!/bin/sh
 while [ "$1" != "--root" ]; do shift; done
@@ -604,6 +627,7 @@ chmod +x "$2/bin/deck"
     expected_rc = 23 if fail_at == "new" else 29
     assert failed.returncode == expected_rc, failed.stderr
     assert f"injected probe {fail_at} failure" in failed.stderr
+    assert "JSONDecodeError" not in failed.stderr
     assert list(temporary.iterdir()) == [sentinel]
     assert sentinel.read_text(encoding="utf-8") == "do not delete"
     assert (prefix / "share/deck/current").readlink() == previous_current
