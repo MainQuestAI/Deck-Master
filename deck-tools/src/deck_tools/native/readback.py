@@ -187,7 +187,7 @@ def _is_opaque_rectangle(sp) -> bool:
     return alpha is not None and alpha >= 1.0
 
 
-def _native_title_occlusion_findings(root, page, slide_index: int):
+def _native_title_occlusion_findings(root, page, slide_index: int, *, tolerance_emu: int = 2):
     """Report a title textbox completely covered by a later opaque rectangle.
 
     Only direct p:spTree children without rotation and with deterministically
@@ -260,7 +260,12 @@ def _native_title_occlusion_findings(root, page, slide_index: int):
         for rect_order, rect_element, rect_shape, (rx, ry, rw, rh) in rect_entries:
             if rect_order <= title_order:
                 continue
-            if rx <= tx and ry <= ty and rx + rw >= tx + tw and ry + rh >= ty + th:
+            if (
+                rx <= tx + tolerance_emu
+                and ry <= ty + tolerance_emu
+                and rx + rw >= tx + tw - tolerance_emu
+                and ry + rh >= ty + th - tolerance_emu
+            ):
                 finding = {
                     "page_id": page["id"],
                     "slide": slide_index,
