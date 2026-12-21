@@ -69,7 +69,7 @@ Rust 仅通过子进程数组参数调用 `deck_tools`，不嵌入 Python。方�
 - `put --base N` 按单元三方合并：`brief`、`framing`、`style`、`order`、每页作者字段；材料与产物字段不参与覆盖。`content` 保留原文不剥空格，自动补齐/去重块与表格 ID；`evidence` 同条不得同时含非空白 `ref` 和 `gap`。无实质变化返回原版本号。CLI 冲突退出 `5`，`--error-format json` 在 `details.conflicts` 返回 `[{unit, current}]`；HTTP `PUT /api/deck?base=N` 保存冲突返回 `409`，在顶层返回 `{base, submitted, conflicts:[{unit, current}]}` 及统一错误字段（§5.1）。
 - `pages[].content` 整体替换。新建或修改表格时，单元格按 `column_id` 对应列，省略时按位置补齐。列 ID 重复时可按相同位置消歧。无法对应唯一列或同一行重复指向同一列时拒绝保存，允许稀疏行和乱序引用。未改动的历史表格不触发此检查。
 - `restore N` 将历史版本复制为新版本，不删文件也不回滚 run/build。
-- `material add` 保存不可变原件副本后解析，缺工具记 `needs_tool`（退出 3）；`material text` 返回抽取文本 `path` 与原件 `original_path`。`deck import <out> <new>` 只读导入已有 `legacy-export.v1` 档案。
+- `material add` 保存不可变原件副本后解析，缺工具记 `needs_tool`（退出 3）；`material text` 返回抽取文本 `path`、原件 `original_path` 及按需从原件恢复的看图定位（`visual_status`、`image_pages` 与可选 `visual_detail`），不新增持久字段也不写新版本；纯文本（`txt/md/json`）直接标 `plain_text`，缺解析工具或原件不可读时保留已有正文并将 `image_pages` 置 `null` 以区分未核实与已核实。`deck import <out> <new>` 只读导入已有 `legacy-export.v1` 档案。
 
 ### 4.2 Run、Native 还原与图标/裁图
 
@@ -82,7 +82,7 @@ Rust 仅通过子进程数组参数调用 `deck_tools`，不嵌入 Python。方�
 
 ### 4.3 构建、母版主题与审阅
 
-- **原生与混合构建**：`deck build` 使用纯 Python `python-pptx` 原生生成（无 Node.js 依赖），按每页优先已采用 `native`、否则已采用 `svg`，只有 SVG 依据仍匹配且 native 已过期时选择 SVG 的规则支持纯 native、纯 SVG 及混合模式（`build_mode: native|svg|mixed|empty` 与 `page_modes`）；SVG 图标经 `rsvg-convert` 渲染 PNG 备用图；缺少工具或备用图渲染失败时保留 SVG 并返回 `svg_png_fallback` 警告。单页预览与整套输出使用同一目标物理画布；有母版按其真实宽高，无母版按 `style.canvas`，独立工具未传目标时才沿用首页比例。每页取 `min(slide_w/canvas_w, slide_h/canvas_h)` 等比居中。各页像素尺寸无需相同。无参建页时报错不写 `builds`；`missing_pages`、`stale_pages`、`stale_images` 及 `warnings`（`stale_image`、`shared_layout`）只提示不阻断。
+- **原生与混合构建**：`deck build` 使用纯 Python `python-pptx` 原生生成（无 Node.js 依赖），按每页优先已采用 `native`、否则已采用 `svg`，只有 SVG 依据仍匹配且 native 已过期时选择 SVG 的规则支持纯 native、纯 SVG 及混合模式（`build_mode: native|svg|mixed|empty` 与 `page_modes`）；SVG 图标经 `rsvg-convert` 渲染 PNG 备用图；缺少工具或备用图渲染失败时保留 SVG 并返回 `svg_png_fallback` 警告（附来源 `page_id`、`part`、`detail`，兼容缺失 `page_id` 的历史记录）。单页预览与整套输出使用同一目标物理画布；有母版按其真实宽高，无母版按 `style.canvas`，独立工具未传目标时才沿用首页比例。每页取 `min(slide_w/canvas_w, slide_h/canvas_h)` 等比居中。各页像素尺寸无需相同。无参建页时报错不写 `builds`；`missing_pages`、`stale_pages`、`stale_images` 及 `warnings`（`stale_image`、`shared_layout`）只提示不阻断。
 - **企业母版主题**：`deck style theme set <template.pptx>` 清洗模板（仅保留母版、版式、主题，剥离模板示例页与元数据）并存入项目，`build` 时优先应用；`put` 写入新主题引用也执行同一清洗；构建和预览在临时副本清洗历史主题，不原地修改旧附件。`style theme clear` 使用作品 `style.canvas` 的空白母版。native 的 `background: "none"` 不写页面底色，透出母版；RGB 值显式铺底。模板已有媒体名保留，新图标使用未占用部件名。
 - **回读与预览**：混合构建在导出清洗前，对 SVG 页复用纯 SVG 的文字可见性、atom、表格归属、节点关系和越界检查；native 页沿用 native 回读。WebUI 与 `get` 的预览随实际选用的产物解析，native 取包内 `render_png`，SVG 优先取所在版本保存的 SVG 预览，缺失时按文件与依据查找候选或历史预览；采用时因画布或主题变化重新生成的预览不被旧候选覆盖。缺少对应预览时不借用另一种产物的图片，也不在读取时渲染。`shared_layout` 只计算构建来源版本中实际参建的 native 页。
 - **导出与出稿审稿**：`export pptx` 优先匹配当前 `build_digest` 的最新构建，否则回退最近历史成品并标 `input_changed`。`export md` 输出完整格式 7 商业字段（待决事项、讲述人、读者关注点、整稿主线、页面类型与论证结构），按对外交付执行本机路径（含 UNC `\\server\share`）、凭据样式（`Bearer` / `sk-`）与链接协议/认证信息检查，命中时拒绝导出（CLI 退出 `2`、HTTP `400`）且不回显敏感内容。`review add --method` 必填（`self_check/other_model/human`）；`--record content_review --base N` 必须传入通读稿件时返回的版本，六项结论与框架快照绑定到该版本。目标版本及以前的审稿先按稿件版本、再按记录顺序取最新一条。主张变更需复审，沿用历史版本中的 `framing.thesis` 比对。PPTX 的 `content_review` 对应构建来源版本，`current_content_review` 单独描述当前稿。
@@ -90,7 +90,7 @@ Rust 仅通过子进程数组参数调用 `deck_tools`，不嵌入 Python。方�
 ### 4.4 `deck-tools` 与本地自包含安装
 
 - `deck-tools` 入口 `python -m deck_tools <cmd> <job.json>`：支持 `read-source`、`atoms`、`normalize-image`、`check-page`、`build`、`validate-plan`、`render`、`assemble`、`crop`、`icon-search`、`sanitize-template`、`sanitize`、`doctor`。Rust 调用时隔离环境（`-P`、`PYTHONSAFEPATH=1`、临时 `cwd`、可配超时），含路径的相对 `DECK_TOOLS_PYTHON` 在切换临时工作目录前转为绝对路径，裸命令沿用 PATH；未设变量时仅定位当前真实二进制所属安装目录 venv。Zip 成员读取沿用 50 MiB 单成员、200 MiB 累计和压缩比 100 的上限，累计覆盖同一读者实际消费的部件；不读取的材料媒体不计入。
-- `scripts/install.sh` 支持源码安装（默认 `--from-source`）与预编译包（`--archive` / `--version`，远端强制 `--sha256`，包内必含 `bin/deck`、`wheels/deck_tools-*.whl`、`requirements.lock`、`deck-skill/`）。安装到 `<prefix>/share/deck/installations/<id>` 并原子切换 `current`，将四角色目录软链到 `~/.codex/skills`（或 `--skills-root`）；非托管路径占用时写前退出 2；末尾自动跑 `deck doctor`（缺工具仅警告）。`--sha256` 接受裸摘要和单包/多包清单，按压缩包原文件名唯一匹配；缺失或重名拒绝安装。CI 覆盖 Ubuntu `core` + `render` 与 `macos-15`；`release.yml` 按 tag 构建并校验预编译包；发布 job 显式绑定仓库，仅在查询 Release 返回 HTTP 404 时创建，鉴权和网络错误直接失败；存在 `docs/releases/<version>.md` 时优先以 `--notes-file` 写入 Release 正文，否则回退 `--generate-notes`。
+- `scripts/install.sh` 支持源码安装（默认 `--from-source`）与预编译包（`--archive` / `--version`，远端强制 `--sha256`，包内必含 `bin/deck`、`wheels/deck_tools-*.whl`、`requirements.lock`、`deck-skill/`）。安装到 `<prefix>/share/deck/installations/<id>` 并原子切换 `current`，将四角色目录软链到 `~/.codex/skills`（或 `--skills-root`）；非托管路径占用时写前退出 2；末尾自动跑 `deck doctor`（缺工具仅警告）。`--sha256` 接受裸摘要和单包/多包清单，按压缩包原文件名唯一匹配；缺失或重名拒绝安装。CI 覆盖 Ubuntu `core` + `render` 与 `macos-15`；`release.yml` 按 tag 构建并校验预编译包，顶层与打包 job 仅持 `contents: read`，手动 `workflow_dispatch`（含选中版本标签演练）只产出测试附件而不触发发布；发布 job 仅在 `push` 到 `refs/tags/v*` 且双平台打包成功后持 `contents: write` 运行，显式绑定仓库，仅在查询 Release 返回 HTTP 404 时创建，鉴权和网络错误直接失败；存在 `docs/releases/<version>.md` 时优先以 `--notes-file` 写入 Release 正文，否则回退 `--generate-notes`。
 
 ## 5. CLI / HTTP 接口、WebUI 与错误码
 
@@ -131,7 +131,7 @@ CLI 支持全局 `--error-format text|json`（默认 `text`）；`json` 与一�
 
 所有 WebUI `PUT`/`POST` 请求携带读取时的 `X-Deck-Workspace`；缺失为 400，作品不匹配为 409 `workspace_mismatch`，进入用例前拒绝。可带此头约束历史读取和下载。ETag 纳入作品身份、全部 open run 与所请求的近期已结束 run 的所有页面，不以固定 100/200 条截断。工作区切换时重建界面状态、终止旧请求，旧草稿只留在旧作品存储键；旧响应不触发新作品下载或提示。干净草稿重开时读取最新正文，有改动的草稿保留；源页面已删除时保留已有草稿，供只读查看。
 
-WebUI 覆盖意图与论证编辑、字段级冲突对照、面向 Host 的单页/整稿交接（展开时只读呈现画布、色板、字体、母版状态、生效素材及依据变更状态）、native/SVG/image 同页固定比对与带结论采用、交付连续性（历史构建审阅与当前审阅分列，多页重复 `shared_layout` 警告聚合展示）及按 `workspace_id` 隔离的 `sessionStorage` 草稿恢复。版本和任务列表可继续加载，轮询保留已加载的旧记录；比对旧任务前刷新候选。交付页随 ETag 刷新默认构建详情，已下载快照保持原样。浏览器不直接启动生图或重建任务，外部 Host 协议见 [host-contract.md](../../host-contract.md)。
+WebUI 覆盖意图与论证编辑、字段级冲突对照、面向 Host 的单页/整稿交接（展开时只读呈现画布、色板、字体、母版状态、生效素材及依据变更状态）、native/SVG/image 同页固定比对与带结论采用、交付连续性（历史构建审阅与当前审阅分列，默认构建与最近构建/下载快照分别收集顶层 `warnings` 与 `findings.warnings`，按构建、来源页、对象与错误类型定位并折叠同源重复项，历史缺 `page_id` 警告保留对象与次数且不猜页码，多页重复 `shared_layout` 警告聚合展示）及按 `workspace_id` 隔离的 `sessionStorage` 草稿恢复。版本和任务列表可继续加载，轮询保留已加载的旧记录；比对旧任务前刷新候选。交付页随 ETag 刷新默认构建详情，已下载快照保持原样。浏览器不直接启动生图或重建任务，外部 Host 协议见 [host-contract.md](../../host-contract.md)。
 
 ## 6. 当前未验证边界
 

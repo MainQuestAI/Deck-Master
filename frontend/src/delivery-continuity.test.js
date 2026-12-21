@@ -30,7 +30,7 @@ const { createElement, act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { safeExportFilename } = await import('./api.js');
 const { default: App } = await import('./App.jsx');
-const { groupDeliveryWarnings } = await import('./components/scenes/DeliveryView.jsx');
+const { collectBuildWarnings, groupDeliveryWarnings } = await import('./components/scenes/DeliveryView.jsx');
 const { DeckMasterProvider, useDeckMaster } = await import('./context/DeckMasterContext.jsx');
 
 function sampleWorkspace(workspaceId = 'ws-demo-0001') {
@@ -676,4 +676,177 @@ test('delivery view keeps two three-page header groups separate even with identi
     ['查看第 01 页', '查看第 02 页', '查看第 03 页'],
     ['查看第 04 页', '查看第 05 页', '查看第 06 页'],
   ]);
+});
+
+test('delivery warnings locate same-named icon fallbacks by build source_order/pptx_slide, handle legacy counts, and separate default build from downloaded snapshot', async () => {
+  const originalCreateObjectURL = globalThis.URL.createObjectURL;
+  const originalRevokeObjectURL = globalThis.URL.revokeObjectURL;
+  const originalAnchorClick = window.HTMLAnchorElement.prototype.click;
+  globalThis.URL.createObjectURL = () => 'blob:mock-pptx';
+  globalThis.URL.revokeObjectURL = () => {};
+  window.HTMLAnchorElement.prototype.click = () => {};
+
+  try {
+    // Unit-level checks for top-only, nested-only, empty, and legacy warning shapes.
+    assert.deepEqual(collectBuildWarnings(null), []);
+    assert.deepEqual(collectBuildWarnings({ warnings: [], findings: { warnings: [] } }), []);
+    assert.equal(collectBuildWarnings({ warnings: [{ code: 'stale_image', page_id: 'p1' }] }).length, 1);
+    assert.equal(collectBuildWarnings({ findings: { warnings: [{ code: 'svg_png_fallback', page_id: 'p1', part: 'native_4', detail: '缺工具' }] } }).length, 1);
+
+    const legacyGrouped = groupDeliveryWarnings([
+      { level: 'warning', code: 'svg_png_fallback', part: 'native_4', detail: '缺少 rsvg-convert，这张 SVG 的备用图保留透明占位。装好后重新构建。' },
+      { level: 'warning', code: 'svg_png_fallback', part: 'native_4', detail: '缺少 rsvg-convert，这张 SVG 的备用图保留透明占位。装好后重新构建。' },
+    ], { buildId: 7 });
+    assert.equal(legacyGrouped.length, 1);
+    assert.equal(legacyGrouped[0].count, 2);
+    assert.equal(legacyGrouped[0].part, 'native_4');
+    assert.deepEqual(legacyGrouped[0].pages, []);
+
+    const distinctPages = groupDeliveryWarnings([
+      { level: 'warning', code: 'svg_png_fallback', page_id: 'p1', part: 'native_4', detail: '缺工具' },
+      { level: 'warning', code: 'svg_png_fallback', page_id: 'p3', part: 'native_4', detail: '缺工具' },
+    ], { buildId: 10 });
+    assert.equal(distinctPages.length, 2);
+    assert.deepEqual(distinctPages.map(w => w.page_id), ['p1', 'p3']);
+
+    // Build A (id 10): p2 was missing from build, so p1 -> source 1 / slide 1, p3 -> source 3 / slide 2.
+    // Later, deck is reordered to [p3, p1, p2] to verify jump target and non-guessed slide numbers.
+    const ws = sampleWorkspace();
+    const p3 = {
+      ...structuredClone(ws.deck.pages[0]),
+      id: 'p3',
+      content: { title: '第三页结论', subtitle: '', body_blocks: [{ type: 'paragraph', id: 'a3', text: '三' }], labels: [], footnotes: [], callouts: [] },
+    };
+    ws.deck.pages = [p3, ws.deck.pages[0], ws.deck.pages[1]];
+    ws.default_build = { id: 10, version_id: 4, input_changed: false, warning: '', build_missing_pages: ['p2'] };
+
+    const buildA = {
+      id: 10,
+      version_id: 4,
+      created_at: '2026-12-20T00:00:00Z',
+      pptx_url: '/api/files/build-a',
+      current_version: 5,
+      input_changed: false,
+      readback_available: true,
+      readback_matches_current: true,
+      pages: [
+        { page_id: 'p1', title: '第一页结论', source_order: 1, pptx_slide: 1 },
+        { page_id: 'p3', title: '第三页结论', source_order: 3, pptx_slide: 2 },
+      ],
+      findings: {
+        status: 'pass',
+        findings: [],
+        warnings: [
+          { level: 'warning', code: 'svg_png_fallback', page_id: 'p1', part: 'native_4', detail: '缺少 rsvg-convert，这张 SVG 的备用图保留透明占位。装好后重新构建。' },
+          { level: 'warning', code: 'svg_png_fallback', page_id: 'p3', part: 'native_4', detail: '这张 SVG 的备用图没能渲染，已保留透明占位。' },
+          { level: 'warning', code: 'svg_png_fallback', part: 'native_9', detail: '这张 SVG 的备用图没能渲染，已保留透明占位。' },
+          { level: 'warning', code: 'svg_png_fallback', part: 'native_9', detail: '这张 SVG 的备用图没能渲染，已保留透明占位。' },
+        ],
+      },
+      warnings: [
+        { level: 'warning', code: 'shared_layout', group: 1, page_id: 'p1', message: '共有 2 页共用同一题头' },
+        { level: 'warning', code: 'shared_layout', group: 1, page_id: 'p3', message: '共有 2 页共用同一题头' },
+      ],
+      content_review: { status: 'reviewed', methods: ['self_check'], version_id: 4, unreviewed_pages: [] },
+      current_content_review: { status: 'reviewed', methods: ['self_check'], version_id: 4, unreviewed_pages: [] },
+    };
+
+    const buildB = {
+      ...structuredClone(buildA),
+      id: 11,
+      version_id: 6,
+      pptx_url: '/api/files/build-b',
+      current_version: 6,
+      findings: { status: 'pass', findings: [], warnings: [] },
+      warnings: [],
+    };
+
+    let activeBuild = buildA;
+    let etag = 'etag-a';
+    let context;
+    function Probe() { context = useDeckMaster(); return null; }
+
+    globalThis.fetch = async (url) => {
+      const target = String(url);
+      if (target === '/api/builds/10') return Response.json(structuredClone(buildA));
+      if (target === '/api/builds/11') return Response.json(structuredClone(buildB));
+      if (target === '/api/export/pptx') return Response.json({ url: activeBuild.pptx_url, status: structuredClone(activeBuild) });
+      if (target.startsWith('/api/files/')) return new Response(new Uint8Array([80, 75, 3, 4]));
+      return Response.json(structuredClone(ws), { headers: { ETag: etag } });
+    };
+
+    root = createRoot(document.getElementById('root'));
+    await act(async () => {
+      root.render(createElement(DeckMasterProvider, null, createElement(Probe), createElement(App)));
+    });
+    await act(async () => { document.querySelector('#nav-delivery').click(); });
+
+    const defaultPanel = document.querySelector('[aria-label="交付警告"]');
+    assert.ok(defaultPanel);
+    const defaultItems = [...defaultPanel.querySelectorAll('ul > li')];
+    // 1 grouped shared_layout + p1 native_4 + p3 native_4 + 1 merged legacy native_9 (count 2) = 4 items
+    assert.equal(defaultItems.length, 4);
+    assert.ok(defaultPanel.textContent.includes('构建时原稿第 1 页（成品第 1 页）'));
+    assert.ok(defaultPanel.textContent.includes('构建时原稿第 3 页（成品第 2 页）'));
+    assert.ok(defaultPanel.textContent.includes('缺少 rsvg-convert'));
+    assert.ok(defaultPanel.textContent.includes('请检查 rsvg-convert 与图标文件后重新构建'));
+    assert.ok(defaultPanel.textContent.includes('历史构建未记录来源页，无法定位页码'));
+    assert.ok(defaultPanel.textContent.includes('对象 native_9'));
+    assert.ok(defaultPanel.textContent.includes('出现 2 次'));
+
+    // Legacy item without page_id must have no jump button (never guesses page number).
+    const legacyLi = defaultItems.find(li => li.textContent.includes('对象 native_9'));
+    assert.equal(legacyLi.querySelectorAll('button').length, 0);
+
+    // Clicking p3's warning jump button lands on p3 (currently index 01 in reordered deck), not p1!
+    const p3Li = defaultItems.find(li => li.textContent.includes('构建时原稿第 3 页（成品第 2 页）'));
+    const p3Jump = p3Li.querySelector('button');
+    assert.equal(p3Jump.textContent, '查看第 01 页');
+    await act(async () => { p3Jump.click(); });
+    assert.ok(document.querySelector('h1').textContent.includes('第三页结论'));
+
+    // Return to DeliveryView and download A (Session A downloads build A).
+    await act(async () => { document.querySelector('#nav-delivery').click(); });
+    const downloadBtn = [...document.querySelectorAll('button')].find(btn => btn.textContent === '下载 PPTX');
+    await act(async () => { downloadBtn.click(); });
+    assert.ok(document.querySelector('[aria-label="最近构建或下载的交付警告"]'));
+    assert.ok(document.querySelector('[aria-label="最近构建或下载的交付警告"]').textContent.includes('构建时原稿第 3 页（成品第 2 页）'));
+
+    // Session B restores rsvg-convert, edits speaker notes, and builds B (id 11, no warnings).
+    ws.version = 6;
+    ws.default_build = { id: 11, version_id: 6, input_changed: false, warning: '', build_missing_pages: ['p2'] };
+    activeBuild = buildB;
+    etag = 'etag-b';
+    await act(async () => { await context.refresh(); });
+
+    // Default build now refreshes to clean build B (no default warning panel), while downloaded snapshot stays A!
+    assert.equal(document.querySelector('[aria-label="交付警告"]'), null);
+    const frozenSnapshot = document.querySelector('[aria-label="最近构建或下载的交付警告"]');
+    assert.ok(frozenSnapshot);
+    assert.ok(frozenSnapshot.textContent.includes('最近下载快照 #10 的交付警告'));
+    assert.ok(frozenSnapshot.textContent.includes('对象 native_4'));
+
+    // Restore to older draft matching A's inputs -> default build flips back to A (id 10).
+    ws.version = 7;
+    ws.default_build = { id: 10, version_id: 4, input_changed: false, warning: '', build_missing_pages: ['p2'] };
+    activeBuild = buildA;
+    etag = 'etag-a-restored';
+    await act(async () => { await context.refresh(); });
+
+    const restoredDefault = document.querySelector('[aria-label="交付警告"]');
+    assert.ok(restoredDefault);
+    assert.equal(restoredDefault.querySelectorAll('ul > li').length, 4);
+    assert.equal([...restoredDefault.querySelectorAll('ul > li')].filter(li => li.textContent.includes('共用同一题头')).length, 1);
+
+    // Active re-download replaces recent snapshot with current matching build (shared_layout still folded once).
+    const redownloadBtn = [...document.querySelectorAll('button')].find(btn => btn.textContent === '下载 PPTX');
+    await act(async () => { redownloadBtn.click(); });
+    const updatedSnapshot = document.querySelector('[aria-label="最近构建或下载的交付警告"]');
+    assert.ok(updatedSnapshot);
+    assert.equal([...updatedSnapshot.querySelectorAll('ul > li')].filter(li => li.textContent.includes('共用同一题头')).length, 1);
+  } finally {
+    globalThis.URL.createObjectURL = originalCreateObjectURL;
+    globalThis.URL.revokeObjectURL = originalRevokeObjectURL;
+    window.HTMLAnchorElement.prototype.click = originalAnchorClick;
+  }
 });

@@ -17,3 +17,5 @@ Run `deck serve ./first-deck` and open the local URL printed in the terminal to 
 > 请用 Deck Master 在 ./first-deck 新建可继续编辑的项目。按 examples/first-run/zh/brief.md 的要求，用 examples/first-run/zh/material.md 写 6 页方案和逐页讲稿。先交付能用 deck serve ./first-deck 打开的可读稿，本轮不生图、不构建 PPTX。
 
 运行 `deck serve ./first-deck`，打开终端打印的本机地址查看草稿。
+
+若本机已有旧版 `deck` 并采用独立 `--prefix` 与 `--skills-root` 隔离安装（见[并存隔离安装说明](../../docs/getting-started.md#side-by-side-isolated-install-coexisting-with-an-older-deck)），请在会话中指向隔离后的四个职责目录，并将上述 `deck` 替换为 `"$DECK_PREFIX/bin/deck"`（如 `"$DECK_PREFIX/bin/deck" serve ./first-deck`），确认新建与重开均使用同一套 2.0 安装。

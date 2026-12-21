@@ -58,14 +58,110 @@ def executable(name):
     raise NeedsTool(f"找不到 {name}。{detail}")
 
 
+_DIAGNOSTIC_MAX_CHARS = 300
+_FILE_URL_RE = re.compile(r"file://[^\s'\"<>]+", re.IGNORECASE)
+_UNC_PATH_RE = re.compile(r"\\\\[A-Za-z0-9._-]+\\[^\s'\"<>]+")
+_WIN_PATH_RE = re.compile(r"\b[A-Za-z]:\\[^\s'\"<>]+")
+_POSIX_ROOT_RE = re.compile(
+    r"(?:(?<=^)|(?<=[\s:=('\",\[{]))/(?:Users|home|var|tmp|private|opt|etc|usr|Applications|Volumes|Library|System|root|mnt|srv)(?:/[^\s'\"<>:;)\]}]*)*"
+)
+_POSIX_DEEP_RE = re.compile(r"(?:(?<=^)|(?<=[\s:=('\",\[{]))/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]+")
+_BEARER_RE = re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
+_SK_TOKEN_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b")
+_KV_SECRET_RE = re.compile(
+    r"\b(token|access_token|api[_-]?key|password|passwd|secret|authorization|signature)\s*([=:])\s*[^\s&;,\]})'\"]+",
+    re.IGNORECASE,
+)
+_URL_USERINFO_RE = re.compile(r"(https?://)[^/\s@]+@", re.IGNORECASE)
+
+
+def sanitize_diagnostic(raw: bytes | str | None, *, max_chars: int = _DIAGNOSTIC_MAX_CHARS) -> str:
+    """Decode, redact local paths and credential patterns, and bound diagnostic length."""
+    if raw is None:
+        return ""
+    text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return ""
+    cleaned = " | ".join(lines)
+    cleaned = _URL_USERINFO_RE.sub(r"\1<redacted>@", cleaned)
+    cleaned = _BEARER_RE.sub("Bearer <redacted>", cleaned)
+    cleaned = _SK_TOKEN_RE.sub("<redacted>", cleaned)
+    cleaned = _KV_SECRET_RE.sub(r"\1\2<redacted>", cleaned)
+    cleaned = _FILE_URL_RE.sub("<local-path>", cleaned)
+    cleaned = _UNC_PATH_RE.sub("<local-path>", cleaned)
+    cleaned = _WIN_PATH_RE.sub("<local-path>", cleaned)
+    cleaned = _POSIX_ROOT_RE.sub("<local-path>", cleaned)
+    cleaned = _POSIX_DEEP_RE.sub("<local-path>", cleaned)
+    if len(cleaned) > max_chars:
+        cleaned = cleaned[:max_chars].rstrip() + "…（输出已截断）"
+    return cleaned
+
+
+def format_process_failure(
+    tool_name: str,
+    returncode: int,
+    *,
+    stdout: bytes | str | None = None,
+    stderr: bytes | str | None = None,
+) -> str:
+    err_text = sanitize_diagnostic(stderr)
+    out_text = sanitize_diagnostic(stdout)
+    parts = []
+    if err_text:
+        parts.append(f"stderr：{err_text}")
+    if out_text:
+        parts.append(f"stdout：{out_text}")
+    if parts:
+        return f"{tool_name} 执行失败（退出码 {returncode}）；" + "；".join(parts)
+    return (
+        f"{tool_name} 执行失败（退出码 {returncode}），未输出任何标准输出或错误输出（缺少诊断信息）；"
+        "请在同一环境中运行 deck doctor 并用最小合成稿重试以排查环境问题。"
+    )
+
+
+def format_process_timeout(
+    tool_name: str,
+    timeout: float | int | None,
+    *,
+    stdout: bytes | str | None = None,
+    stderr: bytes | str | None = None,
+) -> str:
+    err_text = sanitize_diagnostic(stderr)
+    out_text = sanitize_diagnostic(stdout)
+    parts = []
+    if err_text:
+        parts.append(f"stderr：{err_text}")
+    if out_text:
+        parts.append(f"stdout：{out_text}")
+    suffix = ("；" + "；".join(parts)) if parts else ""
+    limit = f"{timeout}s" if timeout is not None else "限制时间"
+    return f"{tool_name} 执行超时（超过 {limit}）{suffix}；请检查本机环境并用同一环境重试最小合成稿。"
+
+
 def run(args, *, timeout=120, **kwargs):
+    tool_name = Path(args[0]).name
     try:
         return subprocess.run(args, check=True, capture_output=True, timeout=timeout, **kwargs)
     except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or b'').decode(errors='replace').strip()
-        raise RendererError(f'{Path(args[0]).name} exited {exc.returncode}: {detail or "no stderr"}') from exc
+        raise RendererError(
+            format_process_failure(
+                tool_name,
+                exc.returncode,
+                stdout=exc.stdout,
+                stderr=exc.stderr,
+            )
+        ) from exc
     except subprocess.TimeoutExpired as exc:
-        raise RendererError(f'{Path(args[0]).name} timed out after {exc.timeout}s') from exc
+        raise RendererError(
+            format_process_timeout(
+                tool_name,
+                exc.timeout,
+                stdout=exc.stdout,
+                stderr=exc.stderr,
+            )
+        ) from exc
 
 
 class FontPath(str):
