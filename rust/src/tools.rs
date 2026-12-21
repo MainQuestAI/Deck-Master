@@ -113,7 +113,18 @@ pub fn invoke(command: &str, value: &Value) -> Result<Value> {
     let stdout = stdout_thread.join().unwrap_or_default();
     let stderr = stderr_thread.join().unwrap_or_default();
     if !status.success() {
-        let detail = String::from_utf8_lossy(&stderr).trim().to_string();
+        let stderr_text = String::from_utf8_lossy(&stderr).trim().to_string();
+        let detail = if !stderr_text.is_empty() {
+            stderr_text
+        } else {
+            let stdout_text = String::from_utf8_lossy(&stdout).trim().to_string();
+            let preview: String = stdout_text.chars().take(300).collect();
+            if preview.is_empty() {
+                "子进程未输出诊断信息；请在同一环境运行 deck doctor 并用最小合成稿重试".into()
+            } else {
+                format!("stdout：{preview}")
+            }
+        };
         return Err(match status.code() {
             Some(2) => {
                 if let Ok(parsed) = serde_json::from_str::<Value>(&detail)
