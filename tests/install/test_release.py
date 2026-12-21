@@ -269,3 +269,167 @@ def test_sha256sums_verification_requires_unique_two_platform_entries_and_reject
     sha_file = bad_hash / f'deck-master-{tag}-linux-x86_64.tar.gz.sha256'
     sha_file.write_text(f'{"0" * 64}  deck-master-{tag}-linux-x86_64.tar.gz\n', encoding='utf-8')
     assert run_check(bad_hash).returncode != 0
+
+
+@pytest.mark.parametrize(
+    'tag,status,present_notes,expected_calls',
+    [
+        (
+            'v2.0.0-rc1',
+            '404',
+            ['2.0.0-rc1.md', '2.0.0.md'],
+            [
+                'api repos/synthetic/repo/releases/tags/v2.0.0-rc1',
+                'release create v2.0.0-rc1 release-assets/* --title Deck Master v2.0.0-rc1 --prerelease --latest=false --notes-file docs/releases/2.0.0-rc1.md',
+            ],
+        ),
+        (
+            'v2.0.0-rc1',
+            '404',
+            ['2.0.0.md'],
+            [
+                'api repos/synthetic/repo/releases/tags/v2.0.0-rc1',
+                'release create v2.0.0-rc1 release-assets/* --title Deck Master v2.0.0-rc1 --prerelease --latest=false --generate-notes',
+            ],
+        ),
+        (
+            'v2.0.0-rc1',
+            '200',
+            ['2.0.0-rc1.md', '2.0.0.md'],
+            [
+                'api repos/synthetic/repo/releases/tags/v2.0.0-rc1',
+                'release upload v2.0.0-rc1 release-assets/* --clobber',
+                'release edit v2.0.0-rc1 --prerelease --latest=false --notes-file docs/releases/2.0.0-rc1.md',
+            ],
+        ),
+        (
+            'v2.0.0-rc1',
+            '200',
+            ['2.0.0.md'],
+            [
+                'api repos/synthetic/repo/releases/tags/v2.0.0-rc1',
+                'release upload v2.0.0-rc1 release-assets/* --clobber',
+                'release edit v2.0.0-rc1 --prerelease --latest=false',
+            ],
+        ),
+        (
+            'v2.0.0',
+            '404',
+            ['2.0.0-rc1.md', '2.0.0.md'],
+            [
+                'api repos/synthetic/repo/releases/tags/v2.0.0',
+                'release create v2.0.0 release-assets/* --title Deck Master v2.0.0 --notes-file docs/releases/2.0.0.md',
+            ],
+        ),
+        (
+            'v2.0.0',
+            '404',
+            ['2.0.0-rc1.md'],
+            [
+                'api repos/synthetic/repo/releases/tags/v2.0.0',
+                'release create v2.0.0 release-assets/* --title Deck Master v2.0.0 --generate-notes',
+            ],
+        ),
+        (
+            'v2.0.0',
+            '200',
+            ['2.0.0-rc1.md', '2.0.0.md'],
+            [
+                'api repos/synthetic/repo/releases/tags/v2.0.0',
+                'release upload v2.0.0 release-assets/* --clobber',
+                'release edit v2.0.0 --notes-file docs/releases/2.0.0.md',
+            ],
+        ),
+        (
+            'v2.0.0',
+            '200',
+            ['2.0.0-rc1.md'],
+            [
+                'api repos/synthetic/repo/releases/tags/v2.0.0',
+                'release upload v2.0.0 release-assets/* --clobber',
+            ],
+        ),
+    ],
+)
+def test_publish_separates_prerelease_flags_and_exact_notes_file_matching(
+    tmp_path, tag, status, present_notes, expected_calls
+):
+    script = _extract_step_script('Publish GitHub Release assets')
+    notes_dir = tmp_path / 'docs' / 'releases'
+    notes_dir.mkdir(parents=True)
+    for filename in present_notes:
+        (notes_dir / filename).write_text(f'# {filename}\n', encoding='utf-8')
+
+    gh = tmp_path / 'gh'
+    gh.write_text(
+        '''#!/bin/sh
+printf '%s\\n' "$*" >> "$CALLS"
+if [ "$1" = api ]; then
+  [ "$2" = "repos/synthetic/repo/releases/tags/$GITHUB_REF_NAME" ] || exit 9
+  if [ "$TEST_STATUS" = 200 ]; then exit 0; fi
+  echo "gh: failure (HTTP $TEST_STATUS)" >&2
+  exit 1
+fi
+''',
+        encoding='utf-8',
+    )
+    gh.chmod(0o755)
+    calls = tmp_path / 'calls'
+    result = subprocess.run(
+        ['bash', '-e', '-c', script],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            'PATH': f'{tmp_path}:{os.environ["PATH"]}',
+            'GH_REPO': 'synthetic/repo',
+            'GITHUB_REF_NAME': tag,
+            'TEST_STATUS': status,
+            'CALLS': str(calls),
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text(encoding='utf-8').splitlines() == expected_calls
+
+
+@pytest.mark.parametrize('tag', ['v2.0.0-rc1', 'v2.0.0'])
+@pytest.mark.parametrize('status', ['403', 'network'])
+def test_publish_stops_on_auth_or_network_error_for_both_rc_and_ga(tmp_path, tag, status):
+    script = _extract_step_script('Publish GitHub Release assets')
+    gh = tmp_path / 'gh'
+    gh.write_text(
+        '''#!/bin/sh
+printf '%s\\n' "$*" >> "$CALLS"
+if [ "$1" = api ]; then
+  [ "$2" = "repos/synthetic/repo/releases/tags/$GITHUB_REF_NAME" ] || exit 9
+  if [ "$TEST_STATUS" = network ]; then
+    echo 'connection reset' >&2
+  else
+    echo "gh: failure (HTTP $TEST_STATUS)" >&2
+  fi
+  exit 1
+fi
+''',
+        encoding='utf-8',
+    )
+    gh.chmod(0o755)
+    calls = tmp_path / 'calls'
+    result = subprocess.run(
+        ['bash', '-e', '-c', script],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            'PATH': f'{tmp_path}:{os.environ["PATH"]}',
+            'GH_REPO': 'synthetic/repo',
+            'GITHUB_REF_NAME': tag,
+            'TEST_STATUS': status,
+            'CALLS': str(calls),
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert calls.read_text(encoding='utf-8').splitlines() == [
+        f'api repos/synthetic/repo/releases/tags/{tag}'
+    ]
