@@ -1040,3 +1040,140 @@ fn relative_tools_python_is_resolved_before_the_job_changes_directory() {
         python.canonicalize().unwrap()
     );
 }
+
+#[test]
+fn material_text_recovers_visual_locators_on_demand_and_distinguishes_plain_missing_tool_and_unreadable()
+ {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("project");
+    output_json(command(&path, &["new", path.to_str().unwrap()]));
+
+    // Synthesize a 1-slide PPTX with two boxes ("审批", "执行") and a connector arrow.
+    let pptx = temp.path().join("flow.pptx");
+    let python = std::env::var_os("DECK_TOOLS_PYTHON").expect("DECK_TOOLS_PYTHON set");
+    let created = Command::new(&python)
+        .args([
+            "-c",
+            r#"
+import sys
+from pptx import Presentation
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
+from pptx.util import Inches
+prs = Presentation()
+slide = prs.slides.add_slide(prs.slide_layouts[6])
+left = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(1), Inches(2), Inches(2), Inches(1))
+left.text = "审批"
+right = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(5), Inches(2), Inches(2), Inches(1))
+right.text = "执行"
+slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(3), Inches(2.5), Inches(5), Inches(2.5))
+prs.save(sys.argv[1])
+"#,
+            pptx.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        created.status.success(),
+        "{}",
+        String::from_utf8_lossy(&created.stderr)
+    );
+
+    // 1. First read: material add identifies slide-1 as needing visual reading.
+    let added = output_json(command(&path, &["material", "add", pptx.to_str().unwrap()]));
+    let version_after_add = added["version"].as_i64().unwrap();
+    let first_pages = added["extraction"]["image_pages"].as_array().unwrap();
+    assert_eq!(first_pages.len(), 1);
+    assert_eq!(first_pages[0]["locator"], "slide-1");
+
+    // 2. Reopen in a fresh CLI invocation: material text recovers slide-1 without writing a new version.
+    let reopened = output_json(command(&path, &["material", "text", "m1"]));
+    assert_eq!(reopened["visual_status"], "pending_visual");
+    let recovered = reopened["image_pages"].as_array().unwrap();
+    assert_eq!(recovered.len(), 1);
+    assert_eq!(recovered[0]["locator"], "slide-1");
+    assert!(!recovered[0]["reason"].as_str().unwrap().is_empty());
+    let extracted_text = std::fs::read_to_string(reopened["path"].as_str().unwrap()).unwrap();
+    assert!(extracted_text.contains("审批"));
+    assert!(extracted_text.contains("执行"));
+    let original_path = Path::new(reopened["original_path"].as_str().unwrap()).to_path_buf();
+    assert!(original_path.is_file());
+    assert_eq!(
+        output_json(command(&path, &["show"]))["version"],
+        version_after_add
+    );
+
+    // 3. Repeat import does not duplicate materials or change version/history.
+    let repeated = output_json(command(&path, &["material", "add", pptx.to_str().unwrap()]));
+    assert_eq!(repeated["version"], version_after_add);
+    assert_eq!(
+        output_json(command(&path, &["get"]))["deck"]["materials"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // 4. Plain text material returns plain_text + [] without invoking deck-tools.
+    let txt = temp.path().join("notes.txt");
+    std::fs::write(&txt, "纯文本事实").unwrap();
+    let added_txt = output_json(command(&path, &["material", "add", txt.to_str().unwrap()]));
+    assert_eq!(added_txt["material"]["id"], "m2");
+    let plain_no_py = Command::new(env!("CARGO_BIN_EXE_deck"))
+        .env_remove("DECK_TOOLS_PYTHON")
+        .arg("--project")
+        .arg(&path)
+        .args(["material", "text", "m2"])
+        .output()
+        .unwrap();
+    assert!(plain_no_py.status.success());
+    let plain_json: serde_json::Value = serde_json::from_slice(&plain_no_py.stdout).unwrap();
+    assert_eq!(plain_json["visual_status"], "plain_text");
+    assert_eq!(plain_json["image_pages"], serde_json::json!([]));
+
+    // 5. Missing parser tool on visual material preserves existing text and sets image_pages to null (never []).
+    let missing_tool = Command::new(env!("CARGO_BIN_EXE_deck"))
+        .env_remove("DECK_TOOLS_PYTHON")
+        .arg("--project")
+        .arg(&path)
+        .args(["material", "text", "m1"])
+        .output()
+        .unwrap();
+    assert!(
+        missing_tool.status.success(),
+        "{}",
+        String::from_utf8_lossy(&missing_tool.stderr)
+    );
+    let missing_json: serde_json::Value = serde_json::from_slice(&missing_tool.stdout).unwrap();
+    assert_eq!(missing_json["visual_status"], "needs_tool");
+    assert!(missing_json["image_pages"].is_null());
+    assert!(
+        missing_json["visual_detail"]
+            .as_str()
+            .unwrap()
+            .contains("无法核实")
+    );
+    assert_eq!(
+        std::fs::read_to_string(missing_json["path"].as_str().unwrap()).unwrap(),
+        extracted_text
+    );
+
+    // 6. Unreadable / missing original file preserves existing text and sets image_pages to null.
+    std::fs::write(&original_path, b"corrupt-zip").unwrap();
+    let unreadable = output_json(command(&path, &["material", "text", "m1"]));
+    assert_eq!(unreadable["visual_status"], "original_unreadable");
+    assert!(unreadable["image_pages"].is_null());
+    assert_eq!(
+        std::fs::read_to_string(unreadable["path"].as_str().unwrap()).unwrap(),
+        extracted_text
+    );
+
+    std::fs::remove_file(&original_path).unwrap();
+    let unavailable = output_json(command(&path, &["material", "text", "m1"]));
+    assert_eq!(unavailable["visual_status"], "original_unavailable");
+    assert!(unavailable["image_pages"].is_null());
+    assert!(unavailable["original_path"].is_null());
+    assert_eq!(
+        std::fs::read_to_string(unavailable["path"].as_str().unwrap()).unwrap(),
+        extracted_text
+    );
+}

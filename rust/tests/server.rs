@@ -2725,3 +2725,43 @@ fn workspace_previews_follow_the_selected_artifact_after_either_adoption_order()
         svg_png
     );
 }
+
+#[test]
+fn http_put_rejects_zero_canvas_width_and_allows_valid_ratio_and_notes_edit() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, "HTTP画布".into()).unwrap();
+    edit(
+        path,
+        1,
+        json!({"order":["p1"],"pages":[{"id":"p1","content":{"title":"页1"},"notes":"初稿"}]}),
+    );
+    let service = Service::start(path);
+    let bad = service.request(
+        "PUT",
+        "/api/deck?base=2",
+        &[],
+        &json!({"style":{"canvas":{"width_px":0,"height_px":720,"slide_width_in":13.333,"slide_height_in":7.5}}}).to_string(),
+    );
+    assert_eq!(bad.status, 400);
+    assert_eq!(bad.json()["code"], "input");
+    assert_eq!(Store::open(path).unwrap().current().unwrap().version, 2);
+
+    let ok = service.request(
+        "PUT",
+        "/api/deck?base=2",
+        &[],
+        &json!({"style":{"canvas":{"width_px":1600,"height_px":900,"slide_width_in":16.0,"slide_height_in":9.0}}}).to_string(),
+    );
+    assert_eq!(ok.status, 200);
+    assert_eq!(ok.json()["version"], 3);
+
+    let notes_only = service.request(
+        "PUT",
+        "/api/deck?base=3",
+        &[],
+        &json!({"pages":[{"id":"p1","notes":"改讲稿"}]}).to_string(),
+    );
+    assert_eq!(notes_only.status, 200);
+    assert_eq!(notes_only.json()["version"], 4);
+}
