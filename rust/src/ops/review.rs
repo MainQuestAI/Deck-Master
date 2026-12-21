@@ -383,8 +383,14 @@ pub(super) fn content_review_status(
             unreviewed_pages.push(page.id.clone());
         }
     }
-    // The immutable source also covers thesis, which is absent from stored frames.
+    // The immutable source also covers thesis, facts, assumptions, constraints, task_type, and goal,
+    // which are absent from stored frames.
     let frame_differs = recorded_deck.framing.thesis != deck.framing.thesis
+        || recorded_deck.framing.facts != deck.framing.facts
+        || recorded_deck.framing.assumptions != deck.framing.assumptions
+        || recorded_deck.brief.constraints != deck.brief.constraints
+        || recorded_deck.brief.task_type != deck.brief.task_type
+        || recorded_deck.brief.goal != deck.brief.goal
         || match &snapshot.framing {
             None => frame_value(&recorded_deck) != frame_value(deck),
             Some(value) => value != &frame_value(deck),
