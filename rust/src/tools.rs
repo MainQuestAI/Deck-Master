@@ -56,6 +56,186 @@ fn installed_python(exe: &Path) -> Option<PathBuf> {
     python.is_file().then_some(python)
 }
 
+fn is_token_delimiter(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\'' | '"' | '<' | '>' | ';' | ')' | ']' | '}' | ',')
+}
+
+fn is_path_prefix_boundary(prev: Option<char>) -> bool {
+    match prev {
+        None => true,
+        Some(c) => c.is_whitespace() || matches!(c, ':' | '=' | '(' | '\'' | '"' | ',' | '[' | '{'),
+    }
+}
+
+fn redact_token_value(s: &str, start: usize) -> usize {
+    let mut end = start;
+    for (offset, ch) in s[start..].char_indices() {
+        if is_token_delimiter(ch) || matches!(ch, '&' | '：' | '；') {
+            break;
+        }
+        end = start + offset + ch.len_utf8();
+    }
+    end
+}
+
+fn starts_with_ascii_ci(s: &str, prefix: &str) -> bool {
+    s.get(..prefix.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+}
+
+fn redact_tool_diagnostic(raw: &str, max_chars: usize) -> String {
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let joined = normalized
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    if joined.is_empty() {
+        return String::new();
+    }
+    let mut out = String::with_capacity(joined.len());
+    let mut idx = 0usize;
+    let bytes = joined.as_bytes();
+    while idx < joined.len() {
+        let rest = &joined[idx..];
+        let prev = out.chars().last();
+
+        // Redact URL userinfo (http(s)://user:pass@host) while keeping host.
+        let scheme_len = if starts_with_ascii_ci(rest, "https://") {
+            Some(8)
+        } else if starts_with_ascii_ci(rest, "http://") {
+            Some(7)
+        } else {
+            None
+        };
+        if let Some(scheme_len) = scheme_len {
+            let after_scheme = &rest[scheme_len..];
+            let authority_end = after_scheme
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '/' | '?' | '#' | '\'' | '"' | '<' | '>')
+                })
+                .unwrap_or(after_scheme.len());
+            if let Some(at_pos) = after_scheme[..authority_end].rfind('@') {
+                out.push_str(&rest[..scheme_len]);
+                out.push_str("<redacted>@");
+                idx += scheme_len + at_pos + 1;
+                continue;
+            }
+        }
+
+        // Redact Bearer tokens.
+        if starts_with_ascii_ci(rest, "bearer ") && prev.is_none_or(|c| !c.is_ascii_alphanumeric())
+        {
+            let mut val_start = idx + 7;
+            while val_start < joined.len() && bytes[val_start].is_ascii_whitespace() {
+                val_start += 1;
+            }
+            let end = redact_token_value(&joined, val_start);
+            if end > val_start {
+                out.push_str("Bearer <redacted>");
+                idx = end;
+                continue;
+            }
+        }
+
+        // Redact sk- style keys.
+        if rest.starts_with("sk-") && prev.is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_') {
+            let end = redact_token_value(&joined, idx + 3);
+            if end.saturating_sub(idx + 3) >= 8 {
+                out.push_str("<redacted>");
+                idx = end;
+                continue;
+            }
+        }
+
+        // Redact file:// URLs.
+        if starts_with_ascii_ci(rest, "file://") {
+            let end = redact_token_value(&joined, idx);
+            out.push_str("<local-path>");
+            idx = end;
+            continue;
+        }
+
+        // Redact UNC paths (\\server\share\...).
+        if rest.starts_with("\\\\") && rest.len() > 4 {
+            let end = redact_token_value(&joined, idx);
+            if joined[idx + 2..end].contains('\\') {
+                out.push_str("<local-path>");
+                idx = end;
+                continue;
+            }
+        }
+
+        // Redact Windows drive paths (C:\...).
+        if rest.len() >= 3
+            && bytes[idx].is_ascii_alphabetic()
+            && bytes[idx + 1] == b':'
+            && bytes[idx + 2] == b'\\'
+            && prev.is_none_or(|c| !c.is_ascii_alphanumeric())
+        {
+            let end = redact_token_value(&joined, idx);
+            out.push_str("<local-path>");
+            idx = end;
+            continue;
+        }
+
+        // Redact absolute POSIX paths (/Users/..., /tmp/..., or deep /a/b/...).
+        if rest.starts_with('/') && is_path_prefix_boundary(prev) {
+            let end = redact_token_value(&joined, idx);
+            let candidate = &joined[idx..end];
+            let known_root = [
+                "/Users",
+                "/home",
+                "/var",
+                "/tmp",
+                "/private",
+                "/opt",
+                "/etc",
+                "/usr",
+                "/Applications",
+                "/Volumes",
+                "/Library",
+                "/System",
+                "/root",
+                "/mnt",
+                "/srv",
+            ]
+            .iter()
+            .any(|root| {
+                candidate == *root
+                    || candidate
+                        .strip_prefix(root)
+                        .is_some_and(|tail| tail.starts_with('/'))
+            });
+            let is_deep = !candidate.starts_with("//")
+                && candidate[1..].contains('/')
+                && candidate
+                    .split('/')
+                    .skip(1)
+                    .all(|segment| !segment.is_empty());
+            if known_root || is_deep {
+                out.push_str("<local-path>");
+                idx = end;
+                continue;
+            }
+        }
+
+        if let Some(ch) = rest.chars().next() {
+            out.push(ch);
+            idx += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    if out.chars().count() > max_chars {
+        let truncated: String = out.chars().take(max_chars).collect();
+        format!("{}…（输出已截断）", truncated.trim_end())
+    } else {
+        out
+    }
+}
+
 pub fn invoke(command: &str, value: &Value) -> Result<Value> {
     let python = interpreter()?;
     // Isolate job file and subprocess cwd away from the project directory so customer
@@ -114,15 +294,18 @@ pub fn invoke(command: &str, value: &Value) -> Result<Value> {
     let stderr = stderr_thread.join().unwrap_or_default();
     if !status.success() {
         let stderr_text = String::from_utf8_lossy(&stderr).trim().to_string();
-        let detail = if !stderr_text.is_empty() {
-            stderr_text
+        let (detail, from_stdout) = if !stderr_text.is_empty() {
+            (stderr_text, false)
         } else {
             let stdout_text = String::from_utf8_lossy(&stdout).trim().to_string();
-            let preview: String = stdout_text.chars().take(300).collect();
+            let preview = redact_tool_diagnostic(&stdout_text, 300);
             if preview.is_empty() {
-                "子进程未输出诊断信息；请在同一环境运行 deck doctor 并用最小合成稿重试".into()
+                (
+                    "子进程未输出诊断信息；请在同一环境运行 deck doctor 并用最小合成稿重试".into(),
+                    false,
+                )
             } else {
-                format!("stdout：{preview}")
+                (format!("stdout：{preview}"), true)
             }
         };
         return Err(match status.code() {
@@ -149,8 +332,22 @@ pub fn invoke(command: &str, value: &Value) -> Result<Value> {
             _ if detail.contains("No module named deck_tools") => Error::NeedsTool(
                 "当前解释器没有 deck-tools；请在 DECK_TOOLS_PYTHON 对应环境安装 deck-tools".into(),
             ),
-            Some(4) if !detail.is_empty() => Error::Tool(format!("{command}：{detail}")),
-            _ => Error::Tool(format!("{command}：{detail}；请修复工具后重试")),
+            Some(4) if !detail.is_empty() => {
+                let safe = if from_stdout {
+                    detail
+                } else {
+                    redact_tool_diagnostic(&detail, 1200)
+                };
+                Error::Tool(format!("{command}：{safe}"))
+            }
+            _ => {
+                let safe = if from_stdout {
+                    detail
+                } else {
+                    redact_tool_diagnostic(&detail, 1200)
+                };
+                Error::Tool(format!("{command}：{safe}；请修复工具后重试"))
+            }
         });
     }
     serde_json::from_slice(&stdout).map_err(|e| {

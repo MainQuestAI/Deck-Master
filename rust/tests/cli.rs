@@ -1200,3 +1200,52 @@ fn cli_missing_review_and_run_errors_retain_cli_commands() {
     let run_err = String::from_utf8_lossy(&missing_run.stderr);
     assert!(run_err.contains("deck run show"), "{run_err}");
 }
+
+#[cfg(unix)]
+#[test]
+fn deck_tools_failure_redacts_paths_and_tokens_from_stdout_fallback_and_raw_stderr() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    for (name, script) in [
+        (
+            "stdout-only.sh",
+            "#!/bin/sh\nprintf 'failed /Users/alice/secret/deck.pptx /data/客户项目/2026/a.pptx Bearer secret_tok_99 sk-secretkey12345678 https://alice:pw@example.com/x\\n'\nexit 4\n",
+        ),
+        (
+            "raw-stderr.sh",
+            "#!/bin/sh\nprintf 'Traceback in /Users/alice/secret/deck.pptx C:\\\\Users\\\\bob\\\\a.pptx \\\\\\\\srv\\\\share\\\\b.pptx Bearer secret_tok_99 sk-secretkey12345678\\n' >&2\nexit 1\n",
+        ),
+    ] {
+        let fake_python = temp.path().join(name);
+        std::fs::write(&fake_python, script).unwrap();
+        let mut perms = std::fs::metadata(&fake_python).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&fake_python, perms).unwrap();
+
+        let output = Command::new(env!("CARGO_BIN_EXE_deck"))
+            .env("DECK_TOOLS_PYTHON", &fake_python)
+            .args(["--error-format", "json", "doctor"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(4), "{name}");
+        let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+        let message = err["message"].as_str().unwrap();
+        for forbidden in [
+            "/Users/alice/secret/deck.pptx",
+            "/data/客户项目/2026/a.pptx",
+            "C:\\Users\\bob\\a.pptx",
+            "\\\\srv\\share\\b.pptx",
+            "secret_tok_99",
+            "sk-secretkey12345678",
+            "alice:pw",
+        ] {
+            assert!(
+                !message.contains(forbidden),
+                "{name} leaked {forbidden} in {message}"
+            );
+        }
+        assert!(message.contains("<local-path>"), "{name}: {message}");
+        assert!(message.contains("<redacted>"), "{name}: {message}");
+    }
+}

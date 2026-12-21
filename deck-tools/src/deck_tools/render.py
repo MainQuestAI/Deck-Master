@@ -65,7 +65,9 @@ _WIN_PATH_RE = re.compile(r"\b[A-Za-z]:\\[^\s'\"<>]+")
 _POSIX_ROOT_RE = re.compile(
     r"(?:(?<=^)|(?<=[\s:=('\",\[{]))/(?:Users|home|var|tmp|private|opt|etc|usr|Applications|Volumes|Library|System|root|mnt|srv)(?:/[^\s'\"<>:;)\]}]*)*"
 )
-_POSIX_DEEP_RE = re.compile(r"(?:(?<=^)|(?<=[\s:=('\",\[{]))/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]+")
+_POSIX_DEEP_RE = re.compile(
+    r"(?:(?<=^)|(?<=[\s:=('\",\[{]))/(?:[^\s'\"<>:;)\]}/]+/)+[^\s'\"<>:;)\]}/]+"
+)
 _BEARER_RE = re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]+", re.IGNORECASE)
 _SK_TOKEN_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b")
 _KV_SECRET_RE = re.compile(

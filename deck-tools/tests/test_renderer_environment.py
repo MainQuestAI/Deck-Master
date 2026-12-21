@@ -125,7 +125,7 @@ def test_run_failure_diagnostics_capture_stdout_stderr_empty_truncation_redactio
     leaky = tmp_path / 'fake-soffice-leaky'
     leaky.write_text(
         f"#!{sys.executable}\nimport sys\n"
-        "print('failed /Users/alice/private/deck.pptx file:///tmp/lo-profile C:\\\\Users\\\\bob\\\\a.pptx \\\\\\\\srv\\\\share\\\\b.pptx Bearer secret_tok_99 sk-secretkey12345678 https://alice:pw@example.com/x?token=abc ' + 'Z' * 600)\n"
+        "print('failed /Users/alice/private/deck.pptx /data/客户项目/2026/deck.pptx file:///tmp/lo-profile C:\\\\Users\\\\bob\\\\a.pptx \\\\\\\\srv\\\\share\\\\b.pptx Bearer secret_tok_99 sk-secretkey12345678 https://alice:pw@example.com/x?token=abc ' + 'Z' * 600)\n"
         "sys.exit(3)\n"
     )
     leaky.chmod(0o755)
@@ -134,6 +134,7 @@ def test_run_failure_diagnostics_capture_stdout_stderr_empty_truncation_redactio
     msg_leaky = str(err_leaky.value)
     for forbidden in (
         '/Users/alice',
+        '/data/客户项目/2026/deck.pptx',
         '/tmp/lo-profile',
         'C:\\Users\\bob',
         '\\\\srv\\share',
@@ -146,6 +147,9 @@ def test_run_failure_diagnostics_capture_stdout_stderr_empty_truncation_redactio
     assert '<local-path>' in msg_leaky
     assert '<redacted>' in msg_leaky
     assert '输出已截断' in msg_leaky
+    # Non-path ratios and public URLs without credentials remain readable.
+    assert '16/9' in pipeline.sanitize_diagnostic('ratio 16/9 on https://example.com/a/b')
+    assert 'https://example.com/a/b' in pipeline.sanitize_diagnostic('ratio 16/9 on https://example.com/a/b')
 
     # 5. timeout reports tool name, limit, and actionable retry guidance.
     slow = tmp_path / 'fake-soffice-slow'
