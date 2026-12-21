@@ -2765,3 +2765,67 @@ fn http_put_rejects_zero_canvas_width_and_allows_valid_ratio_and_notes_edit() {
     assert_eq!(notes_only.status, 200);
     assert_eq!(notes_only.json()["version"], 4);
 }
+
+#[test]
+fn http_serves_uppercase_legacy_and_newly_imported_case_variant_pngs_as_image_png() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    ops::new(path, "大小写后缀".into()).unwrap();
+    edit(
+        path,
+        1,
+        json!({"order":["p1"],"pages":[{"id":"p1","content":{"title":"图"}}]}),
+    );
+
+    // Create valid PNG bytes.
+    let png_path = path.join("sample.png");
+    assert!(
+        Command::new(std::env::var_os("DECK_TOOLS_PYTHON").expect(
+            "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)"
+        ))
+        .args([
+            "-c",
+            "from PIL import Image; import sys; Image.new('RGB',(16,16),'teal').save(sys.argv[1], format='PNG')"
+        ])
+        .arg(&png_path)
+        .status()
+        .unwrap()
+        .success()
+    );
+    let bytes = std::fs::read(&png_path).unwrap();
+    let upper = path.join("SAMPLE.PNG");
+    let mixed = path.join("Sample.Png");
+    std::fs::write(&upper, &bytes).unwrap();
+    std::fs::write(&mixed, &bytes).unwrap();
+
+    let mut shas = Vec::new();
+    for (id, file_path) in [("u", &upper), ("m", &mixed), ("l", &png_path)] {
+        let added = ops::asset_add(path, id, file_path, &[], "", "").unwrap();
+        let stored = added["asset"]["file"].as_str().unwrap();
+        assert!(stored.ends_with(".png"), "{stored}");
+        shas.push(stored.split('.').next().unwrap().to_string());
+    }
+    assert_eq!(shas[0], shas[1]);
+    assert_eq!(shas[1], shas[2]);
+
+    // Simulate a legacy project holding an uppercase-extension file directly in .deck/files/.
+    let legacy_bytes = b"\x89PNG\r\n\x1a\nlegacy-upper-payload";
+    let legacy_sha: String = <sha2::Sha256 as sha2::Digest>::digest(legacy_bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let legacy_name = format!("{legacy_sha}.PNG");
+    std::fs::write(path.join(".deck/files").join(&legacy_name), legacy_bytes).unwrap();
+
+    let service = Service::start(path);
+    for sha in [&shas[0], &legacy_sha] {
+        let reply = service.request("GET", &format!("/api/files/{sha}"), &[], "");
+        assert_eq!(reply.status, 200);
+        assert_eq!(
+            reply.headers.get("content-type").map(String::as_str),
+            Some("image/png")
+        );
+    }
+    // Original legacy uppercase filename remains untouched on disk.
+    assert!(path.join(".deck/files").join(&legacy_name).is_file());
+}

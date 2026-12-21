@@ -261,12 +261,13 @@ impl Store {
 }
 
 pub fn add_file(root: &Path, data: &[u8], extension: &str) -> Result<String> {
-    let extension: String = if extension == "native.json" {
-        extension.into()
+    let extension: String = if extension.eq_ignore_ascii_case("native.json") {
+        "native.json".into()
     } else {
         extension
             .chars()
             .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_lowercase())
             .take(16)
             .collect()
     };
