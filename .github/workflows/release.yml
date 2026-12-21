@@ -107,8 +107,20 @@ jobs:
           cp dist/wheels/deck_tools-*.whl "$STAGE/wheels/"
           cp deck-tools/requirements.lock "$STAGE/requirements.lock"
           cp -R deck-skill "$STAGE/deck-skill"
+          python3 - "$STAGE/deck-skill" <<'PY'
+          import pathlib
+          import sys
+
+          root = pathlib.Path(sys.argv[1])
+          junk_names = {".DS_Store", "Thumbs.db", "desktop.ini"}
+          for item in list(root.rglob("*")):
+              if item.is_symlink() or not item.is_file():
+                  continue
+              if item.name in junk_names or item.name.startswith("._"):
+                  item.unlink()
+          PY
           ARCHIVE="dist/deck-master-${TAG}-${TARGET}.tar.gz"
-          tar -C "$STAGE" -czf "$ARCHIVE" bin wheels requirements.lock deck-skill
+          COPYFILE_DISABLE=1 tar -C "$STAGE" -czf "$ARCHIVE" bin wheels requirements.lock deck-skill
           if command -v sha256sum >/dev/null 2>&1; then
             (cd dist && sha256sum "$(basename "$ARCHIVE")" > "$(basename "$ARCHIVE").sha256")
           else
