@@ -415,6 +415,15 @@ pub fn run_start(
         tx.commit()?;
         return Err(error.into());
     }
+    if kind == "native" {
+        for (index, page_id) in ids.iter().enumerate() {
+            crate::prompts::append_native_commands(
+                &final_work.join((index + 1).to_string()),
+                id,
+                page_id,
+            )?;
+        }
+    }
     let mut shown = run_show(project, Some(id))?;
     let warnings = frame_warnings(&staged_snapshot.deck);
     if !warnings.is_empty() {
