@@ -244,21 +244,35 @@ pub fn put(project: &Path, version: i64, mut patch: Patch) -> Result<Snapshot> {
         .collect::<Result<_>>()?;
     if style_submitted && deck.style.assets != current.deck.style.assets {
         let post_page_ids: HashSet<&str> = deck.pages.iter().map(|p| p.id.as_str()).collect();
-        let mut prior_seen = HashSet::new();
-        let mut prior_duplicates = HashSet::new();
+        let mut prior_counts: HashMap<&str, usize> = HashMap::new();
         for asset in &current.deck.style.assets {
-            if !prior_seen.insert(asset.id.as_str()) {
-                prior_duplicates.insert(asset.id.as_str());
+            *prior_counts.entry(asset.id.as_str()).or_insert(0) += 1;
+        }
+        let mut submitted_counts: HashMap<&str, usize> = HashMap::new();
+        let mut changed_ids: HashSet<&str> = HashSet::new();
+        for asset in &deck.style.assets {
+            *submitted_counts.entry(asset.id.as_str()).or_insert(0) += 1;
+            if !current.deck.style.assets.contains(asset) {
+                changed_ids.insert(asset.id.as_str());
             }
         }
-        let mut seen_asset_ids = HashSet::new();
+        let mut seen_counts: HashMap<&str, usize> = HashMap::new();
         for (index, asset) in deck.style.assets.iter().enumerate() {
             let changed = !current.deck.style.assets.contains(asset);
             if changed && asset.id.trim().is_empty() {
                 return Err(Error::Input(format!("style.assets[{index}].id 不能为空")));
             }
-            if !seen_asset_ids.insert(asset.id.as_str())
-                && !prior_duplicates.contains(asset.id.as_str())
+            let seen_so_far = seen_counts.entry(asset.id.as_str()).or_insert(0);
+            *seen_so_far += 1;
+            let prior_count = prior_counts.get(asset.id.as_str()).copied().unwrap_or(0);
+            let total_count = submitted_counts
+                .get(asset.id.as_str())
+                .copied()
+                .unwrap_or(0);
+            if *seen_so_far > 1
+                && (prior_count <= 1
+                    || total_count > prior_count
+                    || changed_ids.contains(asset.id.as_str()))
             {
                 return Err(Error::Input(format!(
                     "style.assets[{index}].id 重复：{}",
