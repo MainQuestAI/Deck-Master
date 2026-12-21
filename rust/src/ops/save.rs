@@ -86,6 +86,7 @@ pub fn put(project: &Path, version: i64, mut patch: Patch) -> Result<Snapshot> {
             &mut conflicts,
         )?;
     }
+    let style_submitted = patch.style.is_some();
     if let Some(value) = patch.style {
         if value.canvas != base.style.canvas {
             value.canvas.validate()?;
@@ -97,9 +98,17 @@ pub fn put(project: &Path, version: i64, mut patch: Patch) -> Result<Snapshot> {
             &mut deck.style,
             &mut conflicts,
         )?;
-        for asset in &deck.style.assets {
+        for (index, asset) in deck.style.assets.iter().enumerate() {
             if !current.deck.style.assets.contains(asset) {
-                crate::store::file_path(&root, &asset.file)?;
+                crate::store::file_path(&root, &asset.file).map_err(|err| match err {
+                    Error::Missing(msg) => {
+                        Error::Missing(format!("style.assets[{index}]（{}）：{msg}", asset.id))
+                    }
+                    Error::Input(msg) => {
+                        Error::Input(format!("style.assets[{index}]（{}）：{msg}", asset.id))
+                    }
+                    other => other,
+                })?;
             }
         }
         if deck.style.theme != current.deck.style.theme
@@ -233,6 +242,41 @@ pub fn put(project: &Path, version: i64, mut patch: Patch) -> Result<Snapshot> {
             })
         })
         .collect::<Result<_>>()?;
+    if style_submitted && deck.style.assets != current.deck.style.assets {
+        let post_page_ids: HashSet<&str> = deck.pages.iter().map(|p| p.id.as_str()).collect();
+        let mut prior_seen = HashSet::new();
+        let mut prior_duplicates = HashSet::new();
+        for asset in &current.deck.style.assets {
+            if !prior_seen.insert(asset.id.as_str()) {
+                prior_duplicates.insert(asset.id.as_str());
+            }
+        }
+        let mut seen_asset_ids = HashSet::new();
+        for (index, asset) in deck.style.assets.iter().enumerate() {
+            let changed = !current.deck.style.assets.contains(asset);
+            if changed && asset.id.trim().is_empty() {
+                return Err(Error::Input(format!("style.assets[{index}].id 不能为空")));
+            }
+            if !seen_asset_ids.insert(asset.id.as_str())
+                && !prior_duplicates.contains(asset.id.as_str())
+            {
+                return Err(Error::Input(format!(
+                    "style.assets[{index}].id 重复：{}",
+                    asset.id
+                )));
+            }
+            if changed {
+                for page_id in &asset.pages {
+                    if page_id.trim().is_empty() || !post_page_ids.contains(page_id.as_str()) {
+                        return Err(Error::Input(format!(
+                            "style.assets[{index}]（{}）引用了不存在的页面 {page_id}",
+                            asset.id
+                        )));
+                    }
+                }
+            }
+        }
+    }
     for change in &page_changes {
         if let Some(page) = deck.pages.iter().find(|page| page.id == change.id) {
             if change.kind.is_some() {
