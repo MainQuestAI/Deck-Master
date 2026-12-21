@@ -115,6 +115,22 @@ def _validate_shape_type(value, label):
     return value
 
 
+def _validate_optional_str(value, label):
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{label} 必须是字符串")
+
+
+def _validate_arrowheads_option(container, where):
+    if "arrowheads" not in container or container["arrowheads"] is None:
+        return
+    arrowheads = container["arrowheads"]
+    if not isinstance(arrowheads, dict):
+        raise ValueError(f"{where}.arrowheads 必须是对象")
+    for side in ("start", "end"):
+        if side in arrowheads:
+            _validate_optional_str(arrowheads[side], f"{where}.arrowheads.{side}")
+
+
 def _validate_line_option(op, where):
     if "line" not in op or op["line"] is None:
         return
@@ -123,6 +139,13 @@ def _validate_line_option(op, where):
         raise ValueError(f"{where}.line 必须是对象")
     if "width" in line:
         _positive_number(line["width"], f"{where}.line.width")
+    _validate_arrowheads_option(line, f"{where}.line")
+
+
+def _validate_text_style_options(item, where):
+    for field in ("font", "align", "valign"):
+        if field in item:
+            _validate_optional_str(item[field], f"{where}.{field}")
 
 
 def inside_box(bbox, w, h):
@@ -448,11 +471,13 @@ def validate_structure(plan):
                 inside_box([*point, 0, 0], w, h)
             if "width" in op:
                 _positive_number(op["width"], f"{where}.width")
+            _validate_arrowheads_option(op, where)
         else:
             inside_box(op.get("bbox"), w, h)
         if kind == "text":
             if "size" in op:
                 _positive_number(op["size"], f"{where}.size")
+            _validate_text_style_options(op, where)
         if kind == "shape":
             _validate_shape_type(op["type"], f"{where}.type")
             if "radius" in op:
@@ -461,6 +486,8 @@ def validate_structure(plan):
                 _non_negative_number(op["radius"], f"{where}.radius")
             if "transparency" in op:
                 _validate_transparency(op["transparency"], f"{where}.transparency")
+            if "flip" in op and op["flip"] is not None and not isinstance(op["flip"], dict):
+                raise ValueError(f"{where}.flip 必须是对象")
             _validate_line_option(op, where)
         if kind == "shape" and op["type"] == "custom":
             fields(op, {"points": list}, where)
@@ -470,12 +497,14 @@ def validate_structure(plan):
         if kind == "table":
             if "size" in op:
                 _positive_number(op["size"], f"{where}.size")
+            _validate_text_style_options(op, where)
             _validate_line_option(op, where)
             if "header_style" in op and op["header_style"] is not None:
                 if not isinstance(op["header_style"], dict):
                     raise ValueError(f"{where}.header_style 必须是对象")
                 if "size" in op["header_style"]:
                     _positive_number(op["header_style"]["size"], f"{where}.header_style.size")
+                _validate_text_style_options(op["header_style"], f"{where}.header_style")
             for row_index, row in enumerate(op["cells"]):
                 if not isinstance(row, list):
                     raise ValueError("表格每行必须是单元格数组")
@@ -484,6 +513,7 @@ def validate_structure(plan):
                     fields(cell, {"atom_id": str, "text": str}, cell_where)
                     if "size" in cell:
                         _positive_number(cell["size"], f"{cell_where}.size")
+                    _validate_text_style_options(cell, cell_where)
 
 
 def validate_plan(plan, page):
