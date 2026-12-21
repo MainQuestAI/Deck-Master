@@ -1396,9 +1396,11 @@ def test_svg_png_fallback_warnings_record_source_page_for_same_named_icons(sampl
     import importlib
     from deck_tools.render import NeedsTool, RendererError
 
+    native_assemble = importlib.import_module('deck_tools.native.assemble')
     native_generate = importlib.import_module('deck_tools.native.generate')
     work, page, plan = sample
     second = _second_page(page, plan)
+    monkeypatch.setattr(native_assemble, '_resolve_native_fonts', lambda _plans: {})
     native_generate._render_svg_png_cached.cache_clear()
     if failure == 'missing_tool':
         def fail_render(_svg, _extent):
