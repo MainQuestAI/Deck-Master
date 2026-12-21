@@ -110,3 +110,162 @@ def test_manual_dispatch_and_non_tag_pushes_never_publish_and_keep_read_permissi
     # Evaluate the exact condition matrix + needs: package requirement offline.
     actual_publish = package_ok and (event_name == 'push') and ref.startswith('refs/tags/v')
     assert actual_publish is should_publish
+
+
+def _extract_step_script(step_name: str) -> str:
+    workflow = (Path(__file__).resolve().parents[2] / '.github/workflows/release.yml').read_text(encoding='utf-8')
+    marker = f'      - name: {step_name}\n'
+    assert marker in workflow, f'missing workflow step {step_name}'
+    tail = workflow.split(marker, 1)[1]
+    body = tail.split('        run: |\n', 1)[1]
+    lines = []
+    for line in body.splitlines():
+        if line and not line.startswith('          '):
+            break
+        lines.append(line)
+    return textwrap.dedent('\n'.join(lines)) + '\n'
+
+
+def _write_version_tree(root: Path, *, rust_v='2.0.0', py_v='2.0.0', web_v='2.0.0') -> None:
+    (root / 'rust').mkdir(parents=True, exist_ok=True)
+    (root / 'deck-tools').mkdir(parents=True, exist_ok=True)
+    (root / 'frontend').mkdir(parents=True, exist_ok=True)
+    (root / 'rust/Cargo.toml').write_text(f'[package]\nname = "deck"\nversion = "{rust_v}"\n', encoding='utf-8')
+    (root / 'deck-tools/pyproject.toml').write_text(
+        f'[project]\nname = "deck-tools"\nversion = "{py_v}"\n', encoding='utf-8'
+    )
+    (root / 'frontend/package.json').write_text(f'{{"name": "deck-master-webui", "version": "{web_v}"}}\n', encoding='utf-8')
+
+
+@pytest.mark.parametrize(
+    'tag,expected_notes',
+    [
+        ('v2.0.0-rc1', 'docs/releases/2.0.0-rc1.md'),
+        ('v2.0.0', 'docs/releases/2.0.0.md'),
+    ],
+)
+def test_version_alignment_accepts_rc_and_ga_tags_and_derives_distinct_notes(tmp_path, tag, expected_notes):
+    import sys
+
+    script = _extract_step_script('Verify version alignment')
+    _write_version_tree(tmp_path)
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    (bin_dir / 'python3').symlink_to(sys.executable)
+    result = subprocess.run(
+        ['bash', '-e', '-c', script],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            'PATH': f'{bin_dir}:{os.environ["PATH"]}',
+            'GITHUB_EVENT_NAME': 'push',
+            'GITHUB_REF_TYPE': 'tag',
+            'GITHUB_REF_NAME': tag,
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert f'notes={expected_notes}' in result.stdout
+    assert 'base=2.0.0' in result.stdout
+
+
+@pytest.mark.parametrize(
+    'rust_v,py_v,web_v,tag,expected_token',
+    [
+        ('2.0.1', '2.0.0', '2.0.0', 'v2.0.0', '2.0.1'),
+        ('2.0.0', '2.0.1', '2.0.0', 'v2.0.0', '2.0.1'),
+        ('2.0.0', '2.0.0', '2.0.1', 'v2.0.0', '2.0.1'),
+        ('2.0.0', '2.0.0', '2.0.0', 'v2.1.0-rc1', '2.1.0'),
+    ],
+)
+def test_version_alignment_stops_on_any_package_or_tag_mismatch(tmp_path, rust_v, py_v, web_v, tag, expected_token):
+    import sys
+
+    script = _extract_step_script('Verify version alignment')
+    _write_version_tree(tmp_path, rust_v=rust_v, py_v=py_v, web_v=web_v)
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    (bin_dir / 'python3').symlink_to(sys.executable)
+    result = subprocess.run(
+        ['bash', '-e', '-c', script],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            'PATH': f'{bin_dir}:{os.environ["PATH"]}',
+            'GITHUB_EVENT_NAME': 'push',
+            'GITHUB_REF_TYPE': 'tag',
+            'GITHUB_REF_NAME': tag,
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert expected_token in result.stderr
+
+
+@pytest.mark.parametrize('tag', ['v2.0.0-rc1', 'v2.0.0'])
+def test_sha256sums_verification_requires_unique_two_platform_entries_and_rejects_anomalies(tmp_path, tag):
+    import hashlib
+    import sys
+
+    script = _extract_step_script('Verify and combine SHA256SUMS')
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    (bin_dir / 'python3').symlink_to(sys.executable)
+
+    def run_check(assets_dir: Path):
+        return subprocess.run(
+            ['bash', '-e', '-c', script],
+            cwd=assets_dir,
+            env={
+                **os.environ,
+                'PATH': f'{bin_dir}:{os.environ["PATH"]}',
+                'GITHUB_REF_NAME': tag,
+            },
+            capture_output=True,
+            text=True,
+        )
+
+    def make_valid(dirname: str) -> Path:
+        d = tmp_path / dirname
+        d.mkdir()
+        for target in ('darwin-arm64', 'linux-x86_64'):
+            archive = d / f'deck-master-{tag}-{target}.tar.gz'
+            payload = f'synthetic-{tag}-{target}'.encode()
+            archive.write_bytes(payload)
+            digest = hashlib.sha256(payload).hexdigest()
+            (d / f'{archive.name}.sha256').write_text(f'{digest}  {archive.name}\n', encoding='utf-8')
+        return d
+
+    # 1. Valid two-platform set succeeds and emits sorted 2-line SHA256SUMS.
+    valid = make_valid(f'valid-{tag}')
+    ok = run_check(valid)
+    assert ok.returncode == 0, ok.stderr
+    sums = (valid / 'SHA256SUMS').read_text(encoding='utf-8').splitlines()
+    assert len(sums) == 2
+    assert sums[0].endswith(f'deck-master-{tag}-darwin-arm64.tar.gz')
+    assert sums[1].endswith(f'deck-master-{tag}-linux-x86_64.tar.gz')
+
+    # 2. Missing platform fails.
+    missing = make_valid(f'missing-{tag}')
+    (missing / f'deck-master-{tag}-linux-x86_64.tar.gz').unlink()
+    (missing / f'deck-master-{tag}-linux-x86_64.tar.gz.sha256').unlink()
+    assert run_check(missing).returncode != 0
+
+    # 3. Duplicate checksum line fails.
+    dup = make_valid(f'dup-{tag}')
+    sha_file = dup / f'deck-master-{tag}-darwin-arm64.tar.gz.sha256'
+    sha_file.write_text(sha_file.read_text() * 2, encoding='utf-8')
+    assert run_check(dup).returncode != 0
+
+    # 4. Wrong platform archive fails.
+    wrong_plat = make_valid(f'wrong-plat-{tag}')
+    (wrong_plat / f'deck-master-{tag}-windows-x86_64.tar.gz').write_bytes(b'extra')
+    assert run_check(wrong_plat).returncode != 0
+
+    # 5. Wrong checksum digest fails.
+    bad_hash = make_valid(f'bad-hash-{tag}')
+    sha_file = bad_hash / f'deck-master-{tag}-linux-x86_64.tar.gz.sha256'
+    sha_file.write_text(f'{"0" * 64}  deck-master-{tag}-linux-x86_64.tar.gz\n', encoding='utf-8')
+    assert run_check(bad_hash).returncode != 0
