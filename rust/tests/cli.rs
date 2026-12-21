@@ -1177,3 +1177,26 @@ prs.save(sys.argv[1])
         extracted_text
     );
 }
+
+#[test]
+fn cli_missing_review_and_run_errors_retain_cli_commands() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("cli-hints");
+    output_json(command(
+        &path,
+        &["new", path.to_str().unwrap(), "--title", "CLI提示对照"],
+    ));
+
+    let missing_review = command(&path, &["review", "get", "999"]);
+    assert_eq!(missing_review.status.code(), Some(2));
+    let rev_err = String::from_utf8_lossy(&missing_review.stderr);
+    assert!(
+        rev_err.contains("deck review list --record all"),
+        "{rev_err}"
+    );
+
+    let missing_run = command(&path, &["run", "cancel", "999"]);
+    assert_eq!(missing_run.status.code(), Some(2));
+    let run_err = String::from_utf8_lossy(&missing_run.stderr);
+    assert!(run_err.contains("deck run show"), "{run_err}");
+}
