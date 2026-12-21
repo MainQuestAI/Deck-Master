@@ -271,6 +271,7 @@ pub fn build(project: &Path) -> Result<Value> {
     let status = artifact_status(&snapshot.deck)?;
     let temporary = tempfile::tempdir()?;
     let mut pages = Vec::new();
+    let mut build_pages = Vec::new();
     let mut native_plans = Vec::new();
     for (index, page) in snapshot.deck.pages.iter().enumerate() {
         match page_build_mode(&snapshot.deck, page) {
@@ -286,6 +287,12 @@ pub fn build(project: &Path) -> Result<Value> {
                     pages.push(
                         json!({"id":page.id,"content":page.content,"notes":page.notes,"plan":plan}),
                     );
+                    build_pages.push(json!({
+                        "page_id": page.id,
+                        "title": page.content.title,
+                        "source_order": index + 1,
+                        "pptx_slide": build_pages.len() + 1,
+                    }));
                 }
             }
             Some("svg") => {
@@ -296,6 +303,12 @@ pub fn build(project: &Path) -> Result<Value> {
                         page,
                         &store.file(&svg.file)?,
                     )?);
+                    build_pages.push(json!({
+                        "page_id": page.id,
+                        "title": page.content.title,
+                        "source_order": index + 1,
+                        "pptx_slide": build_pages.len() + 1,
+                    }));
                 }
             }
             _ => {}
@@ -338,7 +351,7 @@ pub fn build(project: &Path) -> Result<Value> {
     let id = tx.last_insert_rowid();
     tx.commit()?;
     Ok(
-        json!({"id":id,"version_id":snapshot.version,"build_mode":mode,"path":store.file(&file)?,"findings":output["findings"],"missing_pages":status["missing_pages"],"stale_pages":status["stale_pages"],"stale_images":status["stale_images"],"warnings":with_shared_layout(stale_image_warnings(&status["stale_images"]), &plan_refs(&native_plans)),"content_review":content_review}),
+        json!({"id":id,"version_id":snapshot.version,"build_mode":mode,"path":store.file(&file)?,"pages":build_pages,"findings":output["findings"],"missing_pages":status["missing_pages"],"stale_pages":status["stale_pages"],"stale_images":status["stale_images"],"warnings":with_shared_layout(stale_image_warnings(&status["stale_images"]), &plan_refs(&native_plans)),"content_review":content_review}),
     )
 }
 
