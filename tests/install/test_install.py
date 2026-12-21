@@ -447,6 +447,58 @@ def test_nondefault_prefix_names_its_binary_when_an_older_deck_is_first(tmp_path
     assert str(default / "bin/deck") in default_result.stdout
 
 
+def test_isolated_prefix_and_skills_root_dry_run_install_and_conflict_guard(tmp_path: Path) -> None:
+    old_bin = tmp_path / "old-bin"
+    old_bin.mkdir()
+    old_deck = old_bin / "deck"
+    old_deck.write_text("#!/bin/sh\necho 'format 4 only' >&2\nexit 2\n")
+    old_deck.chmod(0o755)
+
+    env = _stub_env(tmp_path)
+    env["PATH"] = f"{old_bin}:{env['PATH']}"
+    prefix = tmp_path / "deck-2.0"
+    skills = tmp_path / "deck-2.0-skills"
+
+    # 1. Dry-run plans without writing anything.
+    dry = _run(["--prefix", str(prefix), "--skills-root", str(skills), "--dry-run"], env=env)
+    assert dry.returncode == 0, dry.stderr
+    assert not prefix.exists()
+    assert not skills.exists()
+
+    # 2. Isolated install keeps older PATH untouched while binding binary, venv, and 4 roles together.
+    installed = _run(["--prefix", str(prefix), "--skills-root", str(skills)], env=env)
+    assert installed.returncode == 0, installed.stderr
+    assert old_deck.read_text() == "#!/bin/sh\necho 'format 4 only' >&2\nexit 2\n"
+    binary = prefix / "bin" / "deck"
+    current = (prefix / "share" / "deck" / "current").resolve()
+    assert binary.is_file()
+    for role in ("deck-master", "deck-content", "deck-design", "deck-review"):
+        role_link = skills / role
+        assert role_link.is_symlink()
+        assert role_link.resolve() == current / "deck-skill" / role
+        assert str(binary) in (role_link / "references" / "commands.md").read_text()
+
+    # 3. Occupied unmanaged CLI + all four role paths exit 2 before any write and stay intact.
+    busy_prefix = tmp_path / "busy-prefix"
+    busy_skills = tmp_path / "busy-skills"
+    (busy_prefix / "bin").mkdir(parents=True)
+    (busy_prefix / "bin" / "deck").write_text("#!/bin/sh\necho unmanaged-cli\n")
+    (busy_prefix / "bin" / "deck").chmod(0o755)
+    busy_skills.mkdir(parents=True)
+    foreign_target = tmp_path / "foreign-role"
+    foreign_target.mkdir()
+    for role in ("deck-master", "deck-content", "deck-design", "deck-review"):
+        (busy_skills / role).symlink_to(foreign_target)
+
+    conflict = _run(["--prefix", str(busy_prefix), "--skills-root", str(busy_skills)], env=env)
+    assert conflict.returncode == 2
+    assert (busy_prefix / "bin" / "deck").read_text() == "#!/bin/sh\necho unmanaged-cli\n"
+    assert not (busy_prefix / "share" / "deck" / "installations").exists()
+    for role in ("deck-master", "deck-content", "deck-design", "deck-review"):
+        assert (busy_skills / role).is_symlink()
+        assert (busy_skills / role).resolve() == foreign_target.resolve()
+
+
 def test_successful_validation_removes_only_its_temporary_probe(tmp_path: Path) -> None:
     env = _stub_env(tmp_path)
     temporary = tmp_path / "temporary"
