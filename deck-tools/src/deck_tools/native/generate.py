@@ -27,6 +27,7 @@ from .plan import (
     DEFAULT_FONT,
     ICONS,
     NS,
+    SHAPE_PRST_ALIASES,
     SLIDE_WIDTH_EMU,
     _resolve_native_fonts,
     page_directory,
@@ -75,34 +76,7 @@ _ARROWHEAD_MAP = {
     "none": "none",
 }
 
-_PRST_ALIASES = {
-    "rect": "rect",
-    "roundRect": "roundRect",
-    "ellipse": "ellipse",
-    "oval": "ellipse",
-    "triangle": "triangle",
-    "rtTriangle": "rtTriangle",
-    "diamond": "diamond",
-    "parallelogram": "parallelogram",
-    "trapezoid": "trapezoid",
-    "pentagon": "pentagon",
-    "hexagon": "hexagon",
-    "octagon": "octagon",
-    "chevron": "chevron",
-    "homePlate": "homePlate",
-    "rightArrow": "rightArrow",
-    "leftArrow": "leftArrow",
-    "upArrow": "upArrow",
-    "downArrow": "downArrow",
-    "line": "line",
-    "plus": "plus",
-    "star5": "star5",
-    "can": "can",
-    "cube": "cube",
-    "flowChartProcess": "flowChartProcess",
-    "flowChartDecision": "flowChartDecision",
-    "flowChartTerminator": "flowChartTerminator",
-}
+_PRST_ALIASES = SHAPE_PRST_ALIASES
 
 _VALID_PRST = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
 
