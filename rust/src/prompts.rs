@@ -147,8 +147,7 @@ pub fn write(store: &Store, deck: &Deck, page: &Page, kind: &str, directory: &Pa
             String::new()
         };
         format!(
-            "{context}\n{theme_sentence}{size_sentence}按 native-reconstruction.md 逐页还原，正文取 content.json，文字绑定 atoms.json，坐标取 attachments.json 的已采用原图。\n常用命令：\n- 检索图标：deck icon search <关键词> [--limit 12]\n- 裁剪局部图：deck run crop <run> {} --bbox x,y,w,h --name <名称>（写入本页 assets/<名称>.png）\n- 预检 plan：deck run validate <run> {} <plan.json>（不提交结果）\n- 交回并采用：先 deck run result 交回 plan.json，查看返回的并排图，再用 deck run adopt --note 写入实际对照结论并采用。\n",
-            page.id, page.id
+            "{context}\n{theme_sentence}{size_sentence}按 native-reconstruction.md 逐页还原，正文取 content.json，文字绑定 atoms.json，坐标取 attachments.json 的已采用原图。\n"
         )
     } else if kind == "svg" {
         let atoms = crate::tools::invoke("atoms", &json!({"page": page}))?;
@@ -171,5 +170,24 @@ pub fn write(store: &Store, deck: &Deck, page: &Page, kind: &str, directory: &Pa
         image_prompt(deck, page, &context)
     };
     std::fs::write(directory.join("task.md"), text)?;
+    Ok(())
+}
+
+pub fn append_native_commands(directory: &Path, run_id: i64, page_id: &str) -> Result<()> {
+    use std::io::Write as _;
+
+    let commands = format!(
+        "常用命令（非默认安装前缀或多版本并存时，把下方 deck 换成本次使用的 <prefix>/bin/deck，并按需带 --project <项目目录>）：\n\
+         - 检索图标：deck icon search <关键词> [--limit 12]\n\
+         - 裁剪局部图：deck run crop {run_id} {page_id} --bbox x,y,w,h --name <名称>（写入本页 assets/<名称>.png）\n\
+         - 预检 plan：deck run validate {run_id} {page_id} <plan.json>（不提交结果）\n\
+         - 交回候选：deck run result {run_id} {page_id} <plan.json>（记录返回的 file，并查看返回的并排图）\n\
+         - 对照后采用：deck run adopt {run_id} {page_id} --expected-file <file> --note '<对照原图的具体结论，例如：标题位置与主结构对齐原图，文字和底注完整>'\n\
+         - 候选文件名来源：本次交回取 run result 返回的 file；续作先运行 deck run show {run_id} 取该页的 result_file。若采用时报候选冲突（退出码 5），说明候选已更新，请重新查看最新并排图后再用新文件名采用。\n"
+    );
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(directory.join("task.md"))?;
+    file.write_all(commands.as_bytes())?;
     Ok(())
 }
