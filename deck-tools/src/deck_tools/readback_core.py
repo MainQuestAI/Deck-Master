@@ -162,29 +162,55 @@ def check_shapes_outside_slide(
     page_id: str,
     slide_cx: int,
     slide_cy: int,
+    *,
+    tolerance_emu: int = 2,
 ) -> list[dict[str, Any]]:
-    """Report any shape or table graphicFrame whose transform leaves slide bounds."""
+    """Report direct unrotated shapes or table graphicFrames whose transform leaves slide bounds.
+
+    Grouped shapes use group-local coordinates and rotated transforms require
+    oriented bounding boxes, so both are skipped instead of miscompared against
+    slide bounds.
+    """
     findings: list[dict[str, Any]] = []
+    sp_tree = root.find("p:cSld/p:spTree", DRAWING_NS)
+    if sp_tree is not None:
+        shapes = sp_tree.findall("p:sp", DRAWING_NS)
+        graphics = sp_tree.findall("p:graphicFrame", DRAWING_NS)
+    else:
+        shapes = root.findall(".//p:sp", DRAWING_NS)
+        graphics = root.findall(".//p:graphicFrame", DRAWING_NS)
     carriers = [
         (sp.find("p:nvSpPr/p:cNvPr", DRAWING_NS), sp.find("p:spPr/a:xfrm", DRAWING_NS))
-        for sp in root.findall(".//p:sp", DRAWING_NS)
+        for sp in shapes
     ]
     carriers.extend(
         (graphic.find("p:nvGraphicFramePr/p:cNvPr", DRAWING_NS), graphic.find("p:xfrm", DRAWING_NS))
-        for graphic in root.findall(".//p:graphicFrame", DRAWING_NS)
+        for graphic in graphics
+        if graphic.find(".//a:tbl", DRAWING_NS) is not None
     )
     for name_node, xfrm in carriers:
         if name_node is None or xfrm is None:
+            continue
+        rot = xfrm.get("rot")
+        if rot not in (None, "", "0"):
             continue
         off = xfrm.find("a:off", DRAWING_NS)
         ext = xfrm.find("a:ext", DRAWING_NS)
         if off is None or ext is None:
             continue
-        x = int(off.get("x"))
-        y = int(off.get("y"))
-        w = int(ext.get("cx"))
-        h = int(ext.get("cy"))
-        if x < 0 or y < 0 or x + w > slide_cx or y + h > slide_cy:
+        try:
+            x = int(off.get("x"))
+            y = int(off.get("y"))
+            w = int(ext.get("cx"))
+            h = int(ext.get("cy"))
+        except (TypeError, ValueError):
+            continue
+        if (
+            x < -tolerance_emu
+            or y < -tolerance_emu
+            or x + w > slide_cx + tolerance_emu
+            or y + h > slide_cy + tolerance_emu
+        ):
             findings.append(
                 {
                     "page_id": page_id,
