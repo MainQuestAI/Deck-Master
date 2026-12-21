@@ -120,3 +120,54 @@ def test_mixed_svg_png_fallback_warnings_distinguish_two_pages_with_same_icon_pa
     assert len(warnings) == 2
     assert [(w['page_id'], w['part']) for w in warnings] == [('n1', 'native_4'), ('n2', 'native_4')]
     assert all(w['detail'] for w in warnings)
+
+
+def test_mixed_readback_locates_occluded_native_title_with_real_slide_index(tmp_path):
+    config = job(
+        tmp_path,
+        '<text x="30" y="70" font-family="{font}" font-size="32" data-atom-id="atom:s:title">AlphaBeta</text>'
+        '<text x="30" y="160" font-family="{font}" font-size="24" data-atom-id="atom:s:block:body:text">Other</text>',
+    )
+    family = resolve_host_font()
+    clean_plan = tmp_path / 'n1.json'
+    write_json(
+        clean_plan,
+        {
+            'schema': 'deck.native_plan.v1',
+            'page': 'n1',
+            'background': 'FFFFFF',
+            'canvas_px': {'w': 800, 'h': 450},
+            'ops': [
+                {'op': 'shape', 'type': 'rect', 'bbox': [10, 10, 540, 80], 'fill': 'EEF2F7'},
+                {'op': 'text', 'text': 'Native Clean', 'atom_id': 'atom:n1:title', 'bbox': [20, 20, 500, 60], 'size': 30, 'font': family},
+            ],
+        },
+    )
+    occluded_plan = tmp_path / 'n2.json'
+    write_json(
+        occluded_plan,
+        {
+            'schema': 'deck.native_plan.v1',
+            'page': 'n2',
+            'background': 'FFFFFF',
+            'canvas_px': {'w': 800, 'h': 450},
+            'ops': [
+                {'op': 'text', 'text': 'Native Hidden', 'atom_id': 'atom:n2:title', 'bbox': [20, 20, 500, 60], 'size': 30, 'font': family},
+                {'op': 'shape', 'type': 'rect', 'bbox': [10, 10, 540, 80], 'fill': '1B365D'},
+            ],
+        },
+    )
+    # Slide 1: SVG 's', Slide 2: clean native 'n1', Slide 3: occluded native 'n2'
+    config['pages'].append({'id': 'n1', 'content': {'title': 'Native Clean'}, 'notes': '', 'plan': str(clean_plan)})
+    config['pages'].append({'id': 'n2', 'content': {'title': 'Native Hidden'}, 'notes': '', 'plan': str(occluded_plan)})
+    config['output'] = str(tmp_path / 'mixed-occlusion')
+
+    result = compile_job(config)
+    report = result['findings']
+    assert report['status'] == 'fail'
+    occluded = [item for item in report['findings'] if item['code'] == 'title_occluded']
+    assert len(occluded) == 1
+    assert occluded[0]['page_id'] == 'n2'
+    assert occluded[0]['slide'] == 3
+    assert occluded[0]['element'] == 'native_1'
+    assert Path(result['pptx']).is_file()

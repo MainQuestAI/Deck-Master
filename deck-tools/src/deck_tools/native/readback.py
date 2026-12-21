@@ -12,6 +12,7 @@ from PIL import Image
 from ..atoms import column_cell_ids, visible_atoms
 from ..jobs import projection
 from ..readback_core import DRAWING_NS, check_notes_and_count, normalize_text
+from ..readback_text import _color_alpha
 from .plan import read_json
 
 _ANALYSIS_WIDTH = 320
@@ -135,6 +136,141 @@ def _native_text_findings(root, page):
             yield {"page_id": page["id"], "code": "missing_visible_atom", "atom_id": atom_id, "text": expected}
 
 
+def _shape_bbox(sp):
+    xfrm = sp.find("p:spPr/a:xfrm", DRAWING_NS)
+    if xfrm is None:
+        return None
+    rot = xfrm.get("rot")
+    if rot not in (None, "", "0"):
+        return None
+    off = xfrm.find("a:off", DRAWING_NS)
+    ext = xfrm.find("a:ext", DRAWING_NS)
+    if off is None or ext is None:
+        return None
+    try:
+        x = int(off.get("x"))
+        y = int(off.get("y"))
+        w = int(ext.get("cx"))
+        h = int(ext.get("cy"))
+    except (TypeError, ValueError):
+        return None
+    if w <= 0 or h <= 0:
+        return None
+    return (x, y, w, h)
+
+
+def _is_opaque_rectangle(sp) -> bool:
+    sp_pr = sp.find("p:spPr", DRAWING_NS)
+    if sp_pr is None:
+        return False
+    geom = sp_pr.find("a:prstGeom", DRAWING_NS)
+    if geom is None or geom.get("prst") != "rect":
+        return False
+    paints = [
+        child
+        for child in sp_pr
+        if child.tag.rsplit("}", 1)[-1]
+        in ("noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill")
+    ]
+    if len(paints) != 1 or paints[0].tag.rsplit("}", 1)[-1] != "solidFill":
+        return False
+    solid = paints[0]
+    if len(solid) != 1:
+        return False
+    alpha = _color_alpha(solid[0])
+    return alpha is not None and alpha >= 1.0
+
+
+def _native_title_occlusion_findings(root, page, slide_index: int):
+    """Report a title textbox completely covered by a later opaque rectangle.
+
+    Only direct p:spTree children without rotation and with deterministically
+    opaque solid-filled rect geometry are checked; groups, rotations, partial
+    overlaps, and transparent or complex fills are left to visual review.
+    """
+    plan = read_json(page["plan"])
+    title_atom_id = f"atom:{page['id']}:title"
+    sp_tree = root.find("p:cSld/p:spTree", DRAWING_NS)
+    if sp_tree is None:
+        return []
+
+    children = list(sp_tree)
+    sp_tag = f"{{{DRAWING_NS['p']}}}sp"
+    text_ops = [
+        (idx, op) for idx, op in enumerate(plan.get("ops", [])) if op.get("op") == "text"
+    ]
+    shape_ops = [
+        (idx, op) for idx, op in enumerate(plan.get("ops", [])) if op.get("op") == "shape"
+    ]
+
+    text_cursor = 0
+    shape_cursor = 0
+    title_entries = []
+    rect_entries = []
+
+    for draw_order, child in enumerate(children):
+        if child.tag != sp_tag:
+            continue
+        nv_sp = child.find("p:nvSpPr/p:cNvSpPr", DRAWING_NS)
+        is_textbox = nv_sp is not None and nv_sp.get("txBox") in ("1", "true")
+        cnvpr = child.find("p:nvSpPr/p:cNvPr", DRAWING_NS)
+        shape_name = cnvpr.get("name") if cnvpr is not None else None
+        if is_textbox:
+            op_idx, op = text_ops[text_cursor] if text_cursor < len(text_ops) else (None, None)
+            text_cursor += 1
+            if op is not None and op.get("atom_id") == title_atom_id:
+                text_value = "\n".join(
+                    "".join(t.text or "" for t in p.iterfind(".//a:t", DRAWING_NS))
+                    for p in child.iterfind(".//a:p", DRAWING_NS)
+                )
+                bbox = _shape_bbox(child)
+                if normalize_text(text_value) and bbox is not None:
+                    title_entries.append(
+                        (
+                            draw_order,
+                            f"native_{op_idx}" if op_idx is not None else shape_name,
+                            shape_name,
+                            text_value,
+                            bbox,
+                        )
+                    )
+            continue
+
+        is_placeholder = child.find("p:nvSpPr/p:nvPr/p:ph", DRAWING_NS) is not None
+        if is_placeholder:
+            continue
+        op_idx = shape_ops[shape_cursor][0] if shape_cursor < len(shape_ops) else None
+        shape_cursor += 1
+        if not _is_opaque_rectangle(child):
+            continue
+        bbox = _shape_bbox(child)
+        if bbox is None:
+            continue
+        element = f"native_{op_idx}" if op_idx is not None else shape_name
+        rect_entries.append((draw_order, element, shape_name, bbox))
+
+    findings = []
+    for title_order, title_element, _title_shape, title_text, (tx, ty, tw, th) in title_entries:
+        for rect_order, rect_element, rect_shape, (rx, ry, rw, rh) in rect_entries:
+            if rect_order <= title_order:
+                continue
+            if rx <= tx and ry <= ty and rx + rw >= tx + tw and ry + rh >= ty + th:
+                finding = {
+                    "page_id": page["id"],
+                    "slide": slide_index,
+                    "code": "title_occluded",
+                    "atom_id": title_atom_id,
+                    "text": title_text,
+                    "element": rect_element,
+                    "title_element": title_element,
+                    "detail": f"标题文本框被后绘制的不透明矩形 {rect_element} 完全遮挡",
+                }
+                if rect_shape and rect_shape != rect_element:
+                    finding["shape_name"] = rect_shape
+                findings.append(finding)
+    return findings
+
+
 def readback(pptx, pages, *, slide_indices=None):
     from ..compiler.native import notes_records, normalize_notes
 
@@ -151,6 +287,7 @@ def readback(pptx, pages, *, slide_indices=None):
             slide_index = slide_indices[index - 1] if slide_indices is not None else index
             root = etree.fromstring(archive.read(f"ppt/slides/slide{slide_index}.xml"))
             findings.extend(_native_text_findings(root, page))
+            findings.extend(_native_title_occlusion_findings(root, page, slide_index))
     return {"status": "fail" if findings else "pass", "findings": findings}
 
 

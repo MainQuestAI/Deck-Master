@@ -1420,3 +1420,122 @@ def test_svg_png_fallback_warnings_record_source_page_for_same_named_icons(sampl
         assert all('rsvg-convert' in w['detail'] for w in warnings)
     else:
         assert all('重新构建' in w['detail'] for w in warnings)
+
+
+def test_native_readback_flags_only_completely_occluded_title_by_later_opaque_rect(sample):
+    from hostenv import resolve_host_font
+
+    work, _page, _plan = sample
+    family = resolve_host_font()
+
+    def make_page(pid, ops):
+        plan_path = work / f'{pid}.json'
+        native.write_json(
+            plan_path,
+            {
+                'schema': 'deck.native_plan.v1',
+                'page': pid,
+                'background': 'FFFFFF',
+                'canvas_px': {'w': 800, 'h': 450},
+                'ops': ops,
+            },
+        )
+        return {'id': pid, 'content': {'title': '共享标题'}, 'notes': f'讲稿 {pid}', 'plan': str(plan_path)}
+
+    # Page 1: background rect BEFORE title, plus transparent, noFill, and partial-overlap rects AFTER title -> clean.
+    p1 = make_page(
+        'p1',
+        [
+            {'op': 'shape', 'type': 'rect', 'bbox': [10, 10, 540, 80], 'fill': 'E8EEF5'},
+            {'op': 'text', 'text': '共享标题', 'atom_id': 'atom:p1:title', 'bbox': [20, 20, 500, 60], 'size': 30, 'font': family, 'color': '111111'},
+            {'op': 'shape', 'type': 'rect', 'bbox': [10, 10, 540, 80], 'fill': '1B365D', 'transparency': 40},
+            {'op': 'shape', 'type': 'rect', 'bbox': [10, 10, 540, 80], 'fill': 'none', 'line': {'color': '1B365D', 'width': 2}},
+            {'op': 'shape', 'type': 'rect', 'bbox': [20, 20, 200, 60], 'fill': '1B365D'},
+        ],
+    )
+    # Page 2: opaque rect AFTER title completely covers title bbox -> flagged!
+    p2 = make_page(
+        'p2',
+        [
+            {'op': 'text', 'text': '共享标题', 'atom_id': 'atom:p2:title', 'bbox': [20, 20, 500, 60], 'size': 30, 'font': family, 'color': '111111'},
+            {'op': 'shape', 'type': 'rect', 'bbox': [10, 10, 540, 80], 'fill': '1B365D'},
+        ],
+    )
+
+    result = native.assemble({'work': str(work / 'occluded'), 'pages': [p1, p2]})
+    report = result['findings']
+    assert report['status'] == 'fail'
+    occluded = [item for item in report['findings'] if item['code'] == 'title_occluded']
+    assert len(occluded) == 1
+    assert occluded[0]['page_id'] == 'p2'
+    assert occluded[0]['slide'] == 2
+    assert occluded[0]['element'] == 'native_1'
+    assert occluded[0]['title_element'] == 'native_0'
+    assert occluded[0]['atom_id'] == 'atom:p2:title'
+    assert Path(result['pptx']).is_file()
+    assert len(Presentation(result['pptx']).slides) == 2
+
+    # Move the covering rectangle below the title -> finding disappears.
+    p2_fixed = make_page(
+        'p2',
+        [
+            {'op': 'text', 'text': '共享标题', 'atom_id': 'atom:p2:title', 'bbox': [20, 20, 500, 60], 'size': 30, 'font': family, 'color': '111111'},
+            {'op': 'shape', 'type': 'rect', 'bbox': [10, 140, 540, 80], 'fill': '1B365D'},
+        ],
+    )
+    fixed = native.assemble({'work': str(work / 'fixed'), 'pages': [p1, p2_fixed]})
+    assert fixed['findings']['status'] == 'pass'
+    assert fixed['findings']['findings'] == []
+
+
+@pytest.mark.render
+def test_native_title_occlusion_matches_real_rendered_pixels(sample):
+    from hostenv import resolve_host_font
+
+    work, _page, _plan = sample
+    family = resolve_host_font()
+
+    def make_page(pid, ops):
+        plan_path = work / f'render-{pid}.json'
+        native.write_json(
+            plan_path,
+            {
+                'schema': 'deck.native_plan.v1',
+                'page': pid,
+                'background': 'FFFFFF',
+                'canvas_px': {'w': 800, 'h': 450},
+                'ops': ops,
+            },
+        )
+        return {'id': pid, 'content': {'title': 'VISIBLE TITLE'}, 'notes': '', 'plan': str(plan_path)}
+
+    p1 = make_page(
+        'p1',
+        [
+            {'op': 'shape', 'type': 'rect', 'bbox': [10, 10, 540, 80], 'fill': 'FFFFFF'},
+            {'op': 'text', 'text': 'VISIBLE TITLE', 'atom_id': 'atom:p1:title', 'bbox': [20, 20, 500, 60], 'size': 36, 'font': family, 'color': '000000'},
+        ],
+    )
+    p2 = make_page(
+        'p2',
+        [
+            {'op': 'text', 'text': 'VISIBLE TITLE', 'atom_id': 'atom:p2:title', 'bbox': [20, 20, 500, 60], 'size': 36, 'font': family, 'color': '000000'},
+            {'op': 'shape', 'type': 'rect', 'bbox': [10, 10, 540, 80], 'fill': '224488'},
+        ],
+    )
+    result = native.assemble({'work': str(work / 'render-check'), 'pages': [p1, p2], 'preview': True})
+    assert [f['page_id'] for f in result['findings']['findings'] if f['code'] == 'title_occluded'] == ['p2']
+
+    with Image.open(result['render_pngs'][0]).convert('RGB') as img1, Image.open(result['render_pngs'][1]).convert('RGB') as img2:
+        # Sample the title region (20..520, 20..80 in 800x450 canvas).
+        box1 = (round(img1.width * 20 / 800), round(img1.height * 20 / 450), round(img1.width * 520 / 800), round(img1.height * 80 / 450))
+        box2 = (round(img2.width * 20 / 800), round(img2.height * 20 / 450), round(img2.width * 520 / 800), round(img2.height * 80 / 450))
+        crop1 = img1.crop(box1)
+        crop2 = img2.crop(box2)
+        pixels1 = crop1.get_flattened_data() if hasattr(crop1, 'get_flattened_data') else crop1.getdata()
+        pixels2 = crop2.get_flattened_data() if hasattr(crop2, 'get_flattened_data') else crop2.getdata()
+        dark_on_p1 = sum(1 for r, g, b in pixels1 if r < 80 and g < 80 and b < 80)
+        dark_on_p2 = sum(1 for r, g, b in pixels2 if r < 20 and g < 20 and b < 20)
+        # Page 1 renders visible black title pixels; Page 2 is uniformly covered by #224488.
+        assert dark_on_p1 > 100
+        assert dark_on_p2 == 0

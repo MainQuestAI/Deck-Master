@@ -276,6 +276,7 @@ const findingLabels = {
   missing_node: '缺少节点', missing_edge: '缺少连线',
   unverifiable_edge_geometry: '无法核对连线位置', reversed_arrow: '箭头方向相反', edge_not_connected: '连线未连接到节点',
   unverifiable_text_mapping: '无法核对文字对应关系', hidden_or_tiny_text: '文字隐藏或过小',
+  title_occluded: '标题被不透明矩形完全遮挡',
   unverifiable_table_ownership: '无法核对表格归属', table_cell_ownership_mismatch: '表格单元格归属不一致',
   table_cell_text_mismatch: '表格单元格文字不一致',
   node_atom_ownership_mismatch: '节点与正文归属不一致',
