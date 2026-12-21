@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 新增独立候选版试用说明草案 [docs/releases/2.0.0-rc1.md](docs/releases/2.0.0-rc1.md)，补充 [docs/releases/2.0.0.md](docs/releases/2.0.0.md) 的 `v2.0.0` 预编译包安装示例与支持范围边界，并保留 2026-12-01 的 `2.0.0-pre` 历史记录与验证日期不变。
+- 统一 `scripts/install.sh` 帮助文案、缺参提示与 [docs/getting-started.md](docs/getting-started.md)，说明 `--sha256` 接受本地清单路径、远程清单 URL（如 HTTPS `SHA256SUMS`）或 64 位摘要，并保持默认 `--from-source` 与 `--prefix` / `--skills-root` 隔离安装方式不变。
+
 ## 2.0.0 — preparation record, 2026-12-01
 
 See [2.0.0 release notes](docs/releases/2.0.0.md) for full details, layered
