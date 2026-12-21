@@ -28,9 +28,9 @@ description: 用 Rust deck 协调完整制作、续作和跨职责返修。接�
 
 先读出作者的判断、目标、已有决定与修改范围；只在不同答案会让方向相反且无法按条件推进时集中补问。
 
-- **内容交接：** 交回主张、页序、`purpose`、按页职责写的标题、`layout` 与按结构组织的正文（规则与「待补」／内部条目边界见 [page-writing.md](references/page-writing.md)）。缺项先补写；内容完成不自动生图。
-- **设计交接：** 生图前锁定作品 `style`（字体缺项用 `deck doctor --fonts` 核对），按 `run start image` 生成的 `task.md` 原文与 `attachments.json` 提交 ImageGen，不另写短提示词。重建默认走 [native 还原](references/native-reconstruction.md)，每页看并排图并带 `--note` 采用；只要样页就不扩成全稿；正文必须改时退回内容。
-- **审查交接：** 默认只读，按 [method-review.md](references/method-review.md#三层-qa) 独立报告问题、影响、建议与未验证维度；作者要求入库时用 `deck review add --method` 如实记录（`self_check` / `other_model` / `human`）。审查不改正文、不生图、不采用候选。
+- **内容交接：** 交回主张、页序及各页阅读任务、标题、构图句与正文（规范与缺口/内部条目见 [page-writing.md](references/page-writing.md)），内容完成不自动生图。
+- **设计交接：** 锁定 `style` 与字体后按 `task.md` 原文与 `attachments.json` 生图；重建默认走 [native 还原](references/native-reconstruction.md)，看并排图并带 `--note` 采用；只要样页就不扩成全稿；须改正文时退回内容。
+- **审查交接：** 默认只读，按 [method-review.md](references/method-review.md#三层-qa) 报告问题、影响、建议与未验证维度；落库命令见 [commands.md](references/commands.md#意见与出稿审稿)。审查不改正文、不生图、不采用候选。
 
 将用户或审查指出的问题落到页及对象／区域、参考依据和动作，按原因分流，修复后只复审受影响范围：
 
@@ -41,6 +41,6 @@ description: 用 Rust deck 协调完整制作、续作和跨职责返修。接�
 
 ## 完成
 
-交付前先用 `deck get` 通读最终页并按 [出稿审稿六项](references/method-review.md#出稿审稿六项) 执行 `deck review add --record content_review --base <version>`（含「待补」与内部条目核对，规则见 [page-writing.md](references/page-writing.md#硬性缺口与内部条目)），再将 `export md`、`build` 或 `export pptx` 视作交付。可读稿检查不代替 PPTX 画面还原与视觉人判；没有实际阅图不称视觉通过。
+交付前按 [commands.md](references/commands.md#意见与出稿审稿) 与 [出稿审稿六项](references/method-review.md#出稿审稿六项) 通读最终页并记录 `content_review`（含缺口与内部条目核对），再将 `export md`、`build` 或 `export pptx` 视作交付。可读稿检查不代替 PPTX 画面还原与视觉人判；没有实际阅图不称视觉通过。
 
 说明完成了哪一范围、做了哪些取舍、还有什么未验证；已授权的整项任务在内容、设计与必要审查之间持续推进。出错时按 CLI 错误信息处理，不用占位产物代替失败。
