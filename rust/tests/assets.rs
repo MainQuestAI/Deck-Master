@@ -1031,6 +1031,84 @@ fn put_validates_new_and_changed_style_assets_without_blocking_untouched_history
     .unwrap();
     assert_eq!(copy_edit.version, v_legacy + 1);
     assert_eq!(copy_edit.deck.style.assets.len(), 3);
+
+    // 4. Historical duplicate asset IDs stay tolerated while untouched, but adding or mutating a duplicate is rejected.
+    let img2 = path.join("badge2.png");
+    bitmap(&img2, "orange");
+    let file2 = Store::open(path)
+        .unwrap()
+        .add_file(&std::fs::read(&img2).unwrap(), "png")
+        .unwrap();
+    let mut dup_history = copy_edit.deck.clone();
+    dup_history.style.assets = vec![
+        Asset {
+            id: "legacy-dup".into(),
+            file: file.clone(),
+            pages: vec![],
+            source: "a".into(),
+            license: String::new(),
+        },
+        Asset {
+            id: "legacy-dup".into(),
+            file: file2.clone(),
+            pages: vec![],
+            source: "b".into(),
+            license: String::new(),
+        },
+    ];
+    let v_dup = {
+        let mut store = Store::open(path).unwrap();
+        let tx = store.transaction().unwrap();
+        let id = deck::store::append(&tx, &mut dup_history, "模拟历史重复 ID").unwrap();
+        tx.commit().unwrap();
+        id
+    };
+    let mut untouched_plus_new = dup_history.style.clone();
+    untouched_plus_new.assets.push(Asset {
+        id: "fresh-ok".into(),
+        file: file.clone(),
+        pages: vec!["p1".into()],
+        source: String::new(),
+        license: String::new(),
+    });
+    let saved_ok = ops::put(
+        path,
+        v_dup,
+        serde_json::from_value(json!({"style": untouched_plus_new})).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved_ok.version, v_dup + 1);
+
+    for bad_assets in [
+        // Appending a 3rd entry with the same historical duplicate ID must fail.
+        json!([
+            {"id": "legacy-dup", "file": file, "source": "a"},
+            {"id": "legacy-dup", "file": file2, "source": "b"},
+            {"id": "legacy-dup", "file": file, "source": "c"}
+        ]),
+        // Prepending a newly modified entry with the same historical duplicate ID must also fail.
+        json!([
+            {"id": "legacy-dup", "file": file, "source": "c"},
+            {"id": "legacy-dup", "file": file, "source": "a"}
+        ]),
+    ] {
+        let mut bad_style = serde_json::to_value(&saved_ok.deck.style).unwrap();
+        bad_style["assets"] = bad_assets;
+        let err = ops::put(
+            path,
+            saved_ok.version,
+            serde_json::from_value(json!({"style": bad_style})).unwrap(),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("重复"),
+            "expected duplicate error, got {err}"
+        );
+        assert_eq!(
+            Store::open(path).unwrap().current().unwrap().version,
+            saved_ok.version
+        );
+    }
 }
 
 #[test]
