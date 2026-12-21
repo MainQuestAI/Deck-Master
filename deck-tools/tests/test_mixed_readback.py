@@ -70,3 +70,53 @@ def test_mixed_svg_reads_interleaved_fragments_before_names_are_cleaned(tmp_path
     mixed = compile_job(config)['findings']
     assert pure['status'] == 'pass', pure
     assert mixed['status'] == 'pass', mixed
+
+
+@pytest.mark.parametrize('failure', ['missing_tool', 'renderer_error'])
+def test_mixed_svg_png_fallback_warnings_distinguish_two_pages_with_same_icon_part(tmp_path, monkeypatch, failure):
+    import importlib
+    from deck_tools.render import NeedsTool, RendererError
+
+    native_generate = importlib.import_module('deck_tools.native.generate')
+
+    config = job(
+        tmp_path,
+        '<text x="30" y="70" font-family="{font}" font-size="32" data-atom-id="atom:s:title">AlphaBeta</text>'
+        '<text x="30" y="160" font-family="{font}" font-size="24" data-atom-id="atom:s:block:body:text">Other</text>',
+    )
+    family = resolve_host_font()
+    for page_id in ('n1', 'n2'):
+        plan_path = tmp_path / f'{page_id}.json'
+        write_json(
+            plan_path,
+            {
+                'schema': 'deck.native_plan.v1',
+                'page': page_id,
+                'background': 'FFFFFF',
+                'canvas_px': {'w': 800, 'h': 450},
+                'ops': [
+                    {'op': 'shape', 'type': 'rect', 'bbox': [0, 0, 800, 90], 'fill': 'F4F6F9'},
+                    {'op': 'shape', 'type': 'rect', 'bbox': [20, 120, 300, 120], 'fill': 'EEF2F7'},
+                    {'op': 'shape', 'type': 'rect', 'bbox': [340, 120, 300, 120], 'fill': 'EEF2F7'},
+                    {'op': 'text', 'text': f'Title {page_id}', 'atom_id': f'atom:{page_id}:title', 'bbox': [20, 20, 500, 50], 'size': 28, 'font': family},
+                    {'op': 'icon', 'icon_id': 'tabler-outline/check', 'bbox': [40, 140, 32, 32], 'color': '1B365D'},
+                ],
+            },
+        )
+        config['pages'].append({'id': page_id, 'content': {'title': f'Title {page_id}'}, 'notes': '', 'plan': str(plan_path)})
+    config['output'] = str(tmp_path / f'mixed-fallback-{failure}')
+
+    native_generate._render_svg_png_cached.cache_clear()
+    if failure == 'missing_tool':
+        def fail_render(_svg, _extent):
+            raise NeedsTool('找不到 rsvg-convert')
+    else:
+        def fail_render(_svg, _extent):
+            raise RendererError('rsvg-convert exited 1')
+    monkeypatch.setattr(native_generate, '_render_svg_png', fail_render)
+
+    report = compile_job(config)['findings']
+    warnings = [w for w in report.get('warnings', []) if w.get('code') == 'svg_png_fallback']
+    assert len(warnings) == 2
+    assert [(w['page_id'], w['part']) for w in warnings] == [('n1', 'native_4'), ('n2', 'native_4')]
+    assert all(w['detail'] for w in warnings)
