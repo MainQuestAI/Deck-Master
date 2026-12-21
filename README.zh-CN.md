@@ -54,6 +54,34 @@ Deck Master 服务于需要讲清商业方案的人：解决方案架构师、�
 新开的会话沿用自己的 PATH。`command -v deck` 若不是 `<prefix>/bin/deck`，请直接运行 `<prefix>/bin/deck`，或把 `<prefix>/bin` 放到那个结果之前。非默认 prefix 会把这个绝对路径写进安装后的 commands.md。步骤见
 [安装说明](docs/getting-started.md#install-from-source)。
 
+### 新旧版本并存的隔离安装
+
+如果本机已有旧版 `deck`（如只支持旧项目格式）或已有 `~/.codex/skills` 入口，可在不移动旧入口、不改写全局 `PATH` 的前提下，同时指定独立 `--prefix` 和 `--skills-root`（保持默认源码安装），先演练再安装：
+
+```bash
+DECK_PREFIX="$HOME/deck-2.0"
+DECK_SKILLS="$HOME/deck-2.0-skills"
+
+./scripts/install.sh --prefix "$DECK_PREFIX" --skills-root "$DECK_SKILLS" --dry-run
+./scripts/install.sh --prefix "$DECK_PREFIX" --skills-root "$DECK_SKILLS"
+```
+
+核对新会话所用的命令路径、版本、四职责链接和 `doctor` 报告的 Python 均来自同一隔离安装，并在保留旧版 `PATH` 的新会话里验证建稿与重开：
+
+```bash
+command -v deck                        # 确认 PATH 上是否仍有旧版 deck
+"$DECK_PREFIX/bin/deck" --version      # 应为 2.0.0
+"$DECK_PREFIX/bin/deck" doctor         # python.path 位于 $DECK_PREFIX/share/deck/installations/ 下
+readlink "$DECK_SKILLS/deck-master"    # 指向 $DECK_PREFIX/share/deck/current/deck-skill/deck-master
+
+# 会话 1：新建合成项目
+"$DECK_PREFIX/bin/deck" new ./isolated-demo --title '隔离安装验证'
+# 会话 2（新开终端、PATH 未改）：使用同一前缀重开格式 9 项目
+"$DECK_PREFIX/bin/deck" --project ./isolated-demo show
+```
+
+在新 Codex 会话中，使用该 `$DECK_SKILLS` 下的四个职责（例如独立 `CODEX_HOME` 指向该目录）并执行 `"$DECK_PREFIX/bin/deck"`（该前缀安装的 `references/commands.md` 已自动写入此路径）。若目标 `<prefix>/bin/deck` 或任一职责目录已被非托管文件或链接占用，安装脚本在写入前退出 2，原有文件与链接保持不变。详例见[并存隔离安装说明](docs/getting-started.md#side-by-side-isolated-install-coexisting-with-an-older-deck)。
+
 安装后按[快速开始](#快速开始)制作第一份方案。
 
 标准安装和升级都使用 `scripts/install.sh`，不用设置 `DECK_TOOLS_PYTHON`。

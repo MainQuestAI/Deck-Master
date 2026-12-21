@@ -74,6 +74,51 @@ session. If `command -v deck` is not `<prefix>/bin/deck`, that other `deck`
 `--prefix`, the installed copy of
 [commands.md](../deck-skill/references/commands.md) names that absolute path.
 
+### Side-by-side isolated install (coexisting with an older `deck`)
+
+When an older `deck` (for example one limited to format 4) is already installed
+on `PATH` or `~/.codex/skills`, install 2.0 into an isolated `--prefix` and
+`--skills-root` without moving the older entry or editing your global `PATH`.
+Dry-run first, then install (defaults to `--from-source`):
+
+```bash
+DECK_PREFIX="$HOME/deck-2.0"
+DECK_SKILLS="$HOME/deck-2.0-skills"
+
+./scripts/install.sh --prefix "$DECK_PREFIX" --skills-root "$DECK_SKILLS" --dry-run
+./scripts/install.sh --prefix "$DECK_PREFIX" --skills-root "$DECK_SKILLS"
+```
+
+Verify that the CLI binary, the four role skills, and the `deck-tools` Python
+interpreter all come from the same isolated installation:
+
+```bash
+command -v deck                        # shows any older deck ahead on PATH
+"$DECK_PREFIX/bin/deck" --version      # expects 2.0.0
+"$DECK_PREFIX/bin/deck" doctor         # python.path points under $DECK_PREFIX/share/deck/installations/
+readlink "$DECK_SKILLS/deck-master"    # points through $DECK_PREFIX/share/deck/current/deck-skill/deck-master
+```
+
+In a new Host session (such as Codex), point the session at `$DECK_SKILLS`
+(for example by using an isolated `CODEX_HOME` whose `skills` directory is
+`$DECK_SKILLS`, or loading the four role directories from `$DECK_SKILLS`) and
+use `"$DECK_PREFIX/bin/deck"` (the installed `references/commands.md` inside
+`$DECK_SKILLS` already names that exact path). To confirm two-session
+continuity even while an older `deck` remains first on `PATH`:
+
+```bash
+# Session 1: create a synthetic project
+"$DECK_PREFIX/bin/deck" new ./isolated-demo --title '隔离安装验证'
+
+# Session 2 (new shell with unchanged PATH): reopen and read the format-9 project
+"$DECK_PREFIX/bin/deck" --project ./isolated-demo show
+```
+
+If `<prefix>/bin/deck` or any of the four role paths under `<skills-root>` is
+already occupied by an unmanaged file, directory, or foreign symlink,
+`scripts/install.sh` exits `2` before writing anything and leaves existing
+files and links unchanged.
+
 Skill installation:
 
 - With no skill flag, install the four role entries `deck-master`,

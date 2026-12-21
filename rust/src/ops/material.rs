@@ -71,6 +71,16 @@ pub fn material_add(project: &Path, source: &Path) -> Result<Value> {
     Ok(json!({ "version": version, "material": material, "extraction": extraction }))
 }
 
+fn material_extension(material: &crate::model::Material, original: Option<&Path>) -> String {
+    original
+        .and_then(|path| path.extension())
+        .or_else(|| Path::new(&material.file).extension())
+        .or_else(|| Path::new(&material.name).extension())
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
 pub fn material_text(project: &Path, id: &str) -> Result<Value> {
     let store = Store::open(project)?;
     let snapshot = store.current()?;
@@ -98,7 +108,76 @@ pub fn material_text(project: &Path, id: &str) -> Result<Value> {
                 .unwrap_or_else(|| "不可用".into())
         )));
     }
-    Ok(
-        json!({ "id": id, "status": material.status, "path": store.file(&material.text_file)?, "original_path": original }),
-    )
+    let text_path = store.file(&material.text_file)?;
+    let ext = material_extension(material, original.as_deref());
+    let (visual_status, image_pages, visual_detail) = if matches!(
+        ext.as_str(),
+        "txt" | "md" | "json"
+    ) {
+        ("plain_text", json!([]), None)
+    } else if let Some(ref original_path) = original {
+        match crate::tools::read_source(original_path) {
+            Ok(extraction) if extraction.status == "needs_tool" => (
+                "needs_tool",
+                Value::Null,
+                Some(format!(
+                    "缺少解析工具（{}），无法核实需看图页码；已保留已有正文。",
+                    extraction.detail
+                )),
+            ),
+            Ok(extraction)
+                if extraction.status == "pending_visual" || !extraction.image_pages.is_empty() =>
+            {
+                let pages = if extraction.image_pages.is_empty() {
+                    let reason = if extraction.detail.is_empty() {
+                        "visual content requires actual Host visual reading"
+                    } else {
+                        extraction.detail.as_str()
+                    };
+                    vec![json!({"locator": "image", "reason": reason})]
+                } else {
+                    extraction.image_pages
+                };
+                let detail = if extraction.detail.is_empty() {
+                    "原件含图形、版式或无文字页，请结合 original_path 查看对应页码，不要仅凭正文文字推断图形关系。".into()
+                } else {
+                    extraction.detail
+                };
+                ("pending_visual", json!(pages), Some(detail))
+            }
+            Ok(_) => ("verified", json!([]), None),
+            Err(Error::NeedsTool(detail)) => (
+                "needs_tool",
+                Value::Null,
+                Some(format!(
+                    "缺少解析工具（{detail}），无法核实需看图页码；已保留已有正文。"
+                )),
+            ),
+            Err(error) => (
+                "original_unreadable",
+                Value::Null,
+                Some(format!(
+                    "原件无法读取或解析失败（{error}），无法核实需看图页码；已保留已有正文。"
+                )),
+            ),
+        }
+    } else {
+        (
+            "original_unavailable",
+            Value::Null,
+            Some("材料原件不可用，无法核实需看图页码；已保留已有正文。".into()),
+        )
+    };
+    let mut response = json!({
+        "id": id,
+        "status": material.status,
+        "path": text_path,
+        "original_path": original,
+        "visual_status": visual_status,
+        "image_pages": image_pages,
+    });
+    if let Some(detail) = visual_detail {
+        response["visual_detail"] = json!(detail);
+    }
+    Ok(response)
 }

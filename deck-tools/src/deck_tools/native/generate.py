@@ -372,6 +372,8 @@ def _add_icon_op(
     object_name: str,
     icons_dir: Path,
     warnings: list[dict],
+    *,
+    page_id: str | None = None,
 ) -> None:
     x, y, w, h = op["bbox"]
     cx = max(1, round(w * emu_per_px))
@@ -385,24 +387,26 @@ def _add_icon_op(
         png_bytes = _render_svg_png(svg_bytes, (cx, cy))
     except NeedsTool:
         png_bytes = _transparent_png()
-        warnings.append(
-            {
-                "level": "warning",
-                "code": "svg_png_fallback",
-                "part": object_name,
-                "detail": "缺少 rsvg-convert，这张 SVG 的备用图保留透明占位。装好后重新构建。",
-            }
-        )
+        warning = {
+            "level": "warning",
+            "code": "svg_png_fallback",
+            "part": object_name,
+            "detail": "缺少 rsvg-convert，这张 SVG 的备用图保留透明占位。装好后重新构建。",
+        }
+        if page_id:
+            warning["page_id"] = page_id
+        warnings.append(warning)
     except (RendererError, OSError):
         png_bytes = _transparent_png()
-        warnings.append(
-            {
-                "level": "warning",
-                "code": "svg_png_fallback",
-                "part": object_name,
-                "detail": "这张 SVG 的备用图没能渲染，已保留透明占位。",
-            }
-        )
+        warning = {
+            "level": "warning",
+            "code": "svg_png_fallback",
+            "part": object_name,
+            "detail": "这张 SVG 的备用图没能渲染，已保留透明占位。请检查 rsvg-convert 与图标文件后重新构建。",
+        }
+        if page_id:
+            warning["page_id"] = page_id
+        warnings.append(warning)
 
     pic = slide.shapes.add_picture(
         io.BytesIO(png_bytes),
@@ -637,6 +641,7 @@ def emit_native_slide(
     )
     offset_x = (int(prs.slide_width) / scale - plan["canvas_px"]["w"]) / 2
     offset_y = (int(prs.slide_height) / scale - plan["canvas_px"]["h"]) / 2
+    page_id = page.get("id") or plan.get("page")
     for idx, original in enumerate(plan["ops"]):
         op = dict(original)
         if op["op"] == "arrow":
@@ -654,7 +659,7 @@ def emit_native_slide(
         elif kind == "arrow":
             _add_arrow_op(slide, op, scale, object_name)
         elif kind == "icon":
-            _add_icon_op(slide, op, scale, object_name, icons_dir, warnings)
+            _add_icon_op(slide, op, scale, object_name, icons_dir, warnings, page_id=page_id)
         elif kind == "image":
             _add_image_op(slide, op, scale, object_name, page)
         elif kind == "table":
