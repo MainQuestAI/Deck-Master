@@ -61,6 +61,26 @@ impl Default for Canvas {
     }
 }
 
+impl Canvas {
+    pub fn validate(&self) -> crate::error::Result<()> {
+        if self.width_px == 0 || self.height_px == 0 {
+            return Err(crate::error::Error::Input(
+                "style.canvas.width_px 和 height_px 必须大于 0".into(),
+            ));
+        }
+        if !self.slide_width_in.is_finite()
+            || self.slide_width_in <= 0.0
+            || !self.slide_height_in.is_finite()
+            || self.slide_height_in <= 0.0
+        {
+            return Err(crate::error::Error::Input(
+                "style.canvas.slide_width_in 和 slide_height_in 必须是大于 0 的有限数字".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Asset {

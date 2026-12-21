@@ -897,3 +897,74 @@ fn export_md_includes_v7_fields_and_blocks_private_paths_and_credentials() {
     assert!(msg.contains("凭据样式"));
     assert!(!msg.contains(token));
 }
+
+#[test]
+fn put_rejects_unusable_canvas_dimensions_without_blocking_notes_only_edits() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    let initial = ops::new(path, "画布校验".into()).unwrap();
+    let v2 = ops::put(
+        path,
+        initial.version,
+        serde_json::from_value(json!({
+            "order": ["p1"],
+            "pages": [{"id": "p1", "content": {"title": "首页"}, "notes": "原讲稿"}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    // 1. Zero width_px, zero height_px, non-positive slide inches are rejected with Input error and keep version unchanged.
+    for bad_canvas in [
+        json!({"width_px": 0, "height_px": 720, "slide_width_in": 13.333, "slide_height_in": 7.5}),
+        json!({"width_px": 1280, "height_px": 0, "slide_width_in": 13.333, "slide_height_in": 7.5}),
+        json!({"width_px": 1280, "height_px": 720, "slide_width_in": 0.0, "slide_height_in": 7.5}),
+        json!({"width_px": 1280, "height_px": 720, "slide_width_in": 13.333, "slide_height_in": -1.0}),
+    ] {
+        let err = ops::put(
+            path,
+            v2.version,
+            serde_json::from_value(json!({"style": {"canvas": bad_canvas}})).unwrap(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, deck::error::Error::Input(_)), "{err:?}");
+        assert_eq!(
+            Store::open(path).unwrap().current().unwrap().version,
+            v2.version
+        );
+    }
+
+    // 2. Non-default valid aspect ratio (e.g. 4:3) saves cleanly and advances version.
+    let v3 = ops::put(
+        path,
+        v2.version,
+        serde_json::from_value(json!({
+            "style": {
+                "canvas": {"width_px": 1024, "height_px": 768, "slide_width_in": 10.0, "slide_height_in": 7.5}
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(v3.version, v2.version + 1);
+    assert_eq!(v3.deck.style.canvas.width_px, 1024);
+
+    // 3. Even if a historical deck somehow holds an invalid canvas in DB, notes-only edits still succeed.
+    let mut legacy = v3.deck.clone();
+    legacy.style.canvas.width_px = 0;
+    let v_legacy = {
+        let mut store = Store::open(path).unwrap();
+        let tx = store.transaction().unwrap();
+        let id = deck::store::append(&tx, &mut legacy, "模拟历史异常画布").unwrap();
+        tx.commit().unwrap();
+        id
+    };
+    let v_notes = ops::put(
+        path,
+        v_legacy,
+        serde_json::from_value(json!({"pages": [{"id": "p1", "notes": "仅改讲稿"}]})).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(v_notes.version, v_legacy + 1);
+    assert_eq!(v_notes.deck.pages[0].notes, "仅改讲稿");
+}

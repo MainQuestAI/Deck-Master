@@ -87,6 +87,9 @@ pub fn put(project: &Path, version: i64, mut patch: Patch) -> Result<Snapshot> {
         )?;
     }
     if let Some(value) = patch.style {
+        if value.canvas != base.style.canvas {
+            value.canvas.validate()?;
+        }
         merge(
             "style",
             &base.style,
