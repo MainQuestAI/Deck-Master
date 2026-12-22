@@ -327,3 +327,63 @@ def test_native_bounds_render_default_and_4x3_template(tmp_path):
     with Image.open(res_default['render_pngs'][0]) as im_def, Image.open(res_4x3['render_pngs'][0]) as im_4x3:
         assert im_def.width / im_def.height > 1.7
         assert 1.3 < im_4x3.width / im_4x3.height < 1.36
+
+
+def test_mixed_build_preserves_bound_rect_arrow_connections_after_sanitize(tmp_path):
+    import zipfile
+    from lxml import etree
+    from deck_tools.native.plan import NS
+
+    family = resolve_host_font()
+    config = job(
+        tmp_path,
+        '<text x="30" y="70" font-family="{font}" font-size="32" data-atom-id="atom:s:title">AlphaBeta</text>'
+        '<text x="30" y="160" font-family="{font}" font-size="24" data-atom-id="atom:s:block:body:text">Other</text>',
+    )
+    plan_path = tmp_path / 'bound-native.json'
+    write_json(
+        plan_path,
+        {
+            'schema': 'deck.native_plan.v1',
+            'page': 'n1',
+            'background': 'FFFFFF',
+            'canvas_px': {'w': 800, 'h': 450},
+            'ops': [
+                {
+                    'op': 'arrow',
+                    'start': [220, 200],
+                    'end': [440, 200],
+                    'from': {'ref': 'left_card', 'site': 'right'},
+                    'to': {'ref': 'right_card', 'site': 'left'},
+                    'color': '1B365D',
+                    'width': 2,
+                    'arrowheads': {'end': 'triangle'},
+                },
+                {'op': 'shape', 'id': 'left_card', 'type': 'rect', 'bbox': [40, 150, 180, 100], 'fill': 'EEF2F7'},
+                {'op': 'shape', 'id': 'right_card', 'type': 'roundRect', 'bbox': [440, 150, 180, 100], 'fill': 'EEF2F7'},
+                {'op': 'arrow', 'start': [40, 320], 'end': [220, 320], 'color': '555555', 'width': 1},
+                {'op': 'text', 'text': 'Native Flow', 'atom_id': 'atom:n1:title', 'bbox': [40, 20, 400, 50], 'size': 28, 'font': family},
+            ],
+        },
+    )
+    config['pages'].append({'id': 'n1', 'content': {'title': 'Native Flow'}, 'notes': '', 'plan': str(plan_path)})
+    config['output'] = str(tmp_path / 'mixed-arrows')
+
+    result = compile_job(config)
+    assert result['findings']['status'] == 'pass', result['findings']
+    with zipfile.ZipFile(result['pptx']) as archive:
+        # Slide 1 is SVG 's', Slide 2 is native 'n1'.
+        root = etree.fromstring(archive.read('ppt/slides/slide2.xml'))
+    sp_tree = root.find('p:cSld/p:spTree', NS)
+    shapes = sp_tree.findall('p:sp', NS)
+    cxns = sp_tree.findall('p:cxnSp', NS)
+    assert len(cxns) == 2
+    shape_ids = [sp.find('p:nvSpPr/p:cNvPr', NS).get('id') for sp in shapes]
+    # Bound arrow (first connector) references the two rectangles; free arrow (second) has no bindings.
+    st = cxns[0].find('p:nvCxnSpPr/p:cNvCxnSpPr/a:stCxn', NS)
+    en = cxns[0].find('p:nvCxnSpPr/p:cNvCxnSpPr/a:endCxn', NS)
+    assert st is not None and en is not None
+    assert st.attrib == {'id': shape_ids[0], 'idx': '3'}
+    assert en.attrib == {'id': shape_ids[1], 'idx': '1'}
+    assert cxns[1].find('p:nvCxnSpPr/p:cNvCxnSpPr/a:stCxn', NS) is None
+    assert cxns[1].find('p:nvCxnSpPr/p:cNvCxnSpPr/a:endCxn', NS) is None

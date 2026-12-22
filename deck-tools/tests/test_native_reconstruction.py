@@ -1657,3 +1657,318 @@ def test_valid_optional_native_boundary_values_and_omissions_still_generate(samp
     output, _, _ = native.generate([page], work / 'boundary.pptx', mode='deck')
     assert output.is_file()
     assert len(Presentation(output).slides) == 1
+
+
+def _arrow_plan_with_bindings(work, *, include_title=True):
+    from hostenv import resolve_host_font
+
+    font = resolve_host_font()
+    plan_path = work / 'arrow-bindings.json'
+    ops = [
+        # Arrow placed BEFORE its target rectangles to verify layer order and forward resolution.
+        {
+            'op': 'arrow',
+            'start': [220, 165],
+            'end': [460, 165],
+            'from': {'ref': 'box_a', 'site': 'right'},
+            'to': {'ref': 'box_b', 'site': 'left'},
+            'color': '225588',
+            'width': 3,
+            'arrowheads': {'end': 'triangle'},
+        },
+        {
+            'op': 'shape',
+            'id': 'box_a',
+            'type': 'rect',
+            'bbox': [40, 120, 180, 90],
+            'fill': 'EEF2F7',
+            'line': {'color': '225588', 'width': 2},
+        },
+        {
+            'op': 'shape',
+            'id': 'box_b',
+            'type': 'roundRect',
+            'bbox': [460, 120, 180, 90],
+            'radius': 12,
+            'fill': 'EEF2F7',
+            'line': {'color': '225588', 'width': 2},
+        },
+        # Reverse auto-site arrow (right box -> left box): must keep stCxn=box_b, endCxn=box_a, flipH=1.
+        {
+            'op': 'arrow',
+            'start': [460, 165],
+            'end': [220, 165],
+            'from': {'ref': 'box_b'},
+            'to': {'ref': 'box_a', 'site': 'auto'},
+            'color': '883322',
+            'width': 2,
+            'arrowheads': {'end': 'stealth'},
+        },
+        # Single-ended binding: start bound to box_a bottom, end free.
+        {
+            'op': 'arrow',
+            'start': [130, 210],
+            'end': [130, 320],
+            'from': {'ref': 'box_a', 'site': 'bottom'},
+            'color': '225588',
+            'width': 2,
+            'arrowheads': {'end': 'arrow'},
+        },
+        # Free coordinate arrow: must stay unbound (no stCxn/endCxn).
+        {
+            'op': 'arrow',
+            'start': [40, 360],
+            'end': [240, 360],
+            'color': '444444',
+            'width': 2,
+            'arrowheads': {'end': 'triangle'},
+        },
+    ]
+    if include_title:
+        ops.append(
+            {
+                'op': 'text',
+                'text': '连接箭头合成测试',
+                'atom_id': 'atom:p1:title',
+                'bbox': [40, 20, 420, 50],
+                'size': 28,
+                'font': font,
+                'color': '112233',
+            }
+        )
+    plan = {
+        'schema': 'deck.native_plan.v1',
+        'page': 'p1',
+        'canvas_px': {'w': 800, 'h': 450},
+        'background': 'FFFFFF',
+        'ops': ops,
+    }
+    native.write_json(plan_path, plan)
+    page = {
+        'id': 'p1',
+        'content': {'title': '连接箭头合成测试'} if include_title else {},
+        'notes': '合成箭头讲稿',
+        'plan': str(plan_path),
+    }
+    return page, plan
+
+
+def _slide_connection_summary(pptx_bytes):
+    with zipfile.ZipFile(io.BytesIO(pptx_bytes)) as archive:
+        root = etree.fromstring(archive.read('ppt/slides/slide1.xml'))
+    sp_tree = root.find('p:cSld/p:spTree', native.NS)
+    children = [child for child in sp_tree if etree.QName(child).localname in ('sp', 'cxnSp')]
+    order = []
+    shapes = {}
+    connectors = {}
+    for child in children:
+        tag = etree.QName(child).localname
+        if tag == 'sp':
+            cnv = child.find('p:nvSpPr/p:cNvPr', native.NS)
+            name = cnv.get('name')
+            order.append(name)
+            shapes[name] = cnv.get('id')
+        else:
+            cnv = child.find('p:nvCxnSpPr/p:cNvPr', native.NS)
+            cxn_pr = child.find('p:nvCxnSpPr/p:cNvCxnSpPr', native.NS)
+            xfrm = child.find('p:spPr/a:xfrm', native.NS)
+            tail = child.find('p:spPr/a:ln/a:tailEnd', native.NS)
+            st = cxn_pr.find('a:stCxn', native.NS)
+            en = cxn_pr.find('a:endCxn', native.NS)
+            name = cnv.get('name')
+            order.append(name)
+            connectors[name] = {
+                'id': cnv.get('id'),
+                'st': (st.get('id'), st.get('idx')) if st is not None else None,
+                'end': (en.get('id'), en.get('idx')) if en is not None else None,
+                'flipH': xfrm.get('flipH') if xfrm is not None else None,
+                'flipV': xfrm.get('flipV') if xfrm is not None else None,
+                'tailEnd': tail.get('type') if tail is not None else None,
+            }
+    return order, shapes, connectors
+
+
+@pytest.mark.parametrize('mode', ['single', 'deck'])
+def test_arrow_endpoint_bindings_preserve_order_direction_sites_and_sanitize(tmp_path, mode):
+    page, plan = _arrow_plan_with_bindings(tmp_path)
+    report = native.validate_plan(plan, page)
+    assert report == {'page': 'p1', 'atoms': 1}
+
+    output, _, _ = native.generate([page], tmp_path / f'arrows-{mode}.pptx', mode=mode)
+    raw = output.read_bytes()
+    order, shapes, connectors = _slide_connection_summary(raw)
+
+    # Layer order: connector native_0 emitted before rectangles native_1 and native_2.
+    assert order.index('native_0') < order.index('native_1') < order.index('native_2')
+    box_a_id = shapes['native_1']
+    box_b_id = shapes['native_2']
+    assert box_a_id != box_b_id
+
+    # Forward arrow: box_a right (3) -> box_b left (1), no flipH, triangle tailEnd.
+    assert connectors['native_0']['st'] == (box_a_id, '3')
+    assert connectors['native_0']['end'] == (box_b_id, '1')
+    assert connectors['native_0']['flipH'] is None
+    assert connectors['native_0']['tailEnd'] == 'triangle'
+
+    # Reverse auto arrow: box_b left (1) -> box_a right (3), flipH="1", stealth tailEnd intact.
+    assert connectors['native_3']['st'] == (box_b_id, '1')
+    assert connectors['native_3']['end'] == (box_a_id, '3')
+    assert connectors['native_3']['flipH'] == '1'
+    assert connectors['native_3']['tailEnd'] == 'stealth'
+
+    # Single-ended binding: start bound to box_a bottom (2), end free.
+    assert connectors['native_4']['st'] == (box_a_id, '2')
+    assert connectors['native_4']['end'] is None
+
+    # Free line: no stCxn / endCxn.
+    assert connectors['native_5']['st'] is None
+    assert connectors['native_5']['end'] is None
+
+    # Native readback passes cleanly.
+    readback_report = native.readback(output, [page])
+    assert readback_report['status'] == 'pass', readback_report
+
+    # Export sanitize keeps all stCxn/endCxn targets, indices, and flipH intact.
+    cleaned = sanitize_pptx(raw, 'arrows.pptx')
+    with zipfile.ZipFile(io.BytesIO(cleaned)) as archive:
+        clean_root = etree.fromstring(archive.read('ppt/slides/slide1.xml'))
+    clean_sp_tree = clean_root.find('p:cSld/p:spTree', native.NS)
+    clean_cxns = clean_sp_tree.findall('p:cxnSp', native.NS)
+    assert len(clean_cxns) == 4
+    # Connectors appear in exact z-order: [0]=forward, [1]=reverse, [2]=single-ended, [3]=free.
+    fwd, rev, single_end, free_line = clean_cxns
+    assert fwd.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:stCxn', native.NS).attrib == {'id': box_a_id, 'idx': '3'}
+    assert fwd.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:endCxn', native.NS).attrib == {'id': box_b_id, 'idx': '1'}
+    assert rev.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:stCxn', native.NS).attrib == {'id': box_b_id, 'idx': '1'}
+    assert rev.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:endCxn', native.NS).attrib == {'id': box_a_id, 'idx': '3'}
+    assert rev.find('p:spPr/a:xfrm', native.NS).get('flipH') == '1'
+    assert single_end.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:stCxn', native.NS).attrib == {'id': box_a_id, 'idx': '2'}
+    assert single_end.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:endCxn', native.NS) is None
+    assert free_line.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:stCxn', native.NS) is None
+    assert free_line.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:endCxn', native.NS) is None
+
+
+@pytest.mark.parametrize(
+    'mutate,expected_loc',
+    [
+        (lambda ops: ops[0].__setitem__('id', ''), 'ops[0].id'),
+        (lambda ops: ops[0].__setitem__('id', 123), 'ops[0].id'),
+        (
+            lambda ops: (
+                ops[0].__setitem__('id', 'dup'),
+                ops.append({'op': 'shape', 'id': 'dup', 'type': 'rect', 'bbox': [10, 70, 50, 30], 'fill': 'FFFFFF'}),
+            ),
+            'ops[7].id',
+        ),
+        (lambda ops: ops[4].__setitem__('from', 'box_a'), 'ops[4].from'),
+        (lambda ops: ops[4].__setitem__('from', {'ref': 'missing_box'}), 'ops[4].from.ref'),
+        (lambda ops: ops[4].__setitem__('to', {'ref': 'missing_box'}), 'ops[4].to.ref'),
+        (
+            lambda ops: (
+                ops.append({'op': 'shape', 'id': 'oval_1', 'type': 'ellipse', 'bbox': [10, 70, 40, 40], 'fill': 'FFFFFF'}),
+                ops[4].__setitem__('from', {'ref': 'oval_1'}),
+            ),
+            'ops[4].from.ref',
+        ),
+        (
+            lambda ops: (
+                ops[6].__setitem__('id', 'custom_1'),
+                ops[4].__setitem__('to', {'ref': 'custom_1'}),
+            ),
+            'ops[4].to.ref',
+        ),
+        (
+            lambda ops: (
+                ops[0].__setitem__('id', 'box_a'),
+                ops[4].__setitem__('from', {'ref': 'box_a', 'site': 'center'}),
+            ),
+            'ops[4].from.site',
+        ),
+        (
+            lambda ops: (
+                ops[0].__setitem__('id', 'box_a'),
+                ops[4].__setitem__('from', {'ref': 'box_a', 'extra': True}),
+            ),
+            'ops[4].from',
+        ),
+        (
+            lambda ops: (
+                ops[0].__setitem__('id', 'box_a'),
+                ops[4].__setitem__('from', {'ref': 'box_a', 'site': 'left'}),
+                ops[4].__setitem__('to', {'ref': 'box_a', 'site': 'right'}),
+            ),
+            'ops[4].to.ref',
+        ),
+    ],
+)
+def test_invalid_arrow_endpoint_bindings_locate_op_and_return_exit_2(sample, mutate, expected_loc):
+    work, page, plan = sample
+    mutate(plan['ops'])
+    native.write_json(page['plan'], plan)
+    job = work / 'arrow-err-job.json'
+    native.write_json(job, {'page': page})
+    result = subprocess.run(
+        [sys.executable, '-m', 'deck_tools', 'validate-plan', str(job)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2, result.stderr
+    assert expected_loc in result.stderr
+    assert 'Traceback' not in result.stderr
+
+
+@pytest.mark.render
+def test_bound_rect_arrow_survives_libreoffice_roundtrip_and_keeps_direction(tmp_path):
+    from deck_tools.render import executable
+
+    page, _plan = _arrow_plan_with_bindings(tmp_path)
+    out_pptx, _, _ = native.generate([page], tmp_path / 'bound.pptx', mode='single')
+    soffice = executable('soffice')
+    profile = tmp_path / 'lo-profile'
+    profile.mkdir()
+    roundtrip_dir = tmp_path / 'roundtrip'
+    roundtrip_dir.mkdir()
+    res = subprocess.run(
+        [
+            soffice,
+            f'-env:UserInstallation=file://{profile}',
+            '--headless',
+            '--convert-to',
+            'pptx',
+            '--outdir',
+            str(roundtrip_dir),
+            str(out_pptx),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert res.returncode == 0, res.stderr
+    rt_pptx = roundtrip_dir / 'bound.pptx'
+    assert rt_pptx.is_file()
+    with zipfile.ZipFile(rt_pptx) as archive:
+        root = etree.fromstring(archive.read('ppt/slides/slide1.xml'))
+    sp_tree = root.find('p:cSld/p:spTree', native.NS)
+    cxns = sp_tree.findall('p:cxnSp', native.NS)
+    assert len(cxns) == 4
+    fwd, rev, single_end, free_line = cxns
+    fwd_st = fwd.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:stCxn', native.NS)
+    fwd_end = fwd.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:endCxn', native.NS)
+    rev_st = rev.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:stCxn', native.NS)
+    rev_end = rev.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:endCxn', native.NS)
+    assert fwd_st is not None and fwd_end is not None
+    assert rev_st is not None and rev_end is not None
+    # Forward and reverse connectors stay opposite and preserve exact site indices.
+    assert fwd_st.get('idx') == '3'
+    assert fwd_end.get('idx') == '1'
+    assert rev_st.get('idx') == '1'
+    assert rev_end.get('idx') == '3'
+    assert fwd_st.get('id') == rev_end.get('id')
+    assert fwd_end.get('id') == rev_st.get('id')
+    assert fwd_st.get('id') != fwd_end.get('id')
+    assert single_end.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:stCxn', native.NS).get('idx') == '2'
+    assert single_end.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:endCxn', native.NS) is None
+    assert free_line.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:stCxn', native.NS) is None
+    assert free_line.find('p:nvCxnSpPr/p:cNvCxnSpPr/a:endCxn', native.NS) is None
