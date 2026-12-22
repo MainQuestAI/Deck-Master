@@ -952,3 +952,156 @@ def test_source_and_prebuilt_installs_strip_os_metadata_without_touching_source_
     assert ".DS_Store" not in pre_names
     assert not any(name.startswith("._") for name in pre_names)
     assert (pre_installed_skill / "references/.keep").read_text(encoding="utf-8") == "keep"
+
+
+@pytest.mark.parametrize(
+    "extra_args",
+    [
+        ["--archive", "http://example.invalid/deck.tar.gz", "--sha256", "0" * 64],
+        ["--archive", "HTTP://example.invalid/deck.tar.gz", "--sha256", "0" * 64, "--dry-run"],
+        ["--archive", "https://example.invalid/deck.tar.gz", "--sha256", "http://example.invalid/SHA256SUMS"],
+        ["--archive", "https://example.invalid/deck.tar.gz", "--sha256", "HTTP://example.invalid/SHA256SUMS", "--dry-run"],
+        ["--version", "v2.0.0-rc1", "--sha256", "http://example.invalid/SHA256SUMS"],
+    ],
+)
+def test_plaintext_http_archive_or_sha256_is_rejected_before_curl_or_writes(
+    tmp_path: Path, extra_args: list[str]
+) -> None:
+    prefix = tmp_path / "prefix"
+    roles = tmp_path / "roles"
+    marker = tmp_path / "curl-called"
+    bin_dir = tmp_path / "trap-curl-bin"
+    bin_dir.mkdir()
+    curl_stub = bin_dir / "curl"
+    curl_stub.write_text(f"#!/bin/sh\nprintf called > '{marker}'\nexit 99\n", encoding="utf-8")
+    curl_stub.chmod(0o755)
+
+    result = _run(
+        [*extra_args, "--prefix", str(prefix), "--skills-root", str(roles)],
+        env={"PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        from_source=False,
+    )
+    assert result.returncode == 2, result.stderr
+    assert "http://" in result.stderr
+    assert "https://" in result.stderr
+    assert "--from-source" in result.stderr
+    assert not marker.exists(), "curl must never run for rejected plaintext http:// URLs"
+    assert not prefix.exists()
+    assert not roles.exists()
+
+
+def test_local_archive_rejects_http_sha256_and_installs_offline_without_curl(tmp_path: Path) -> None:
+    archive, sha_file = _make_prebuilt_bundle(tmp_path)
+    base_bin = Path(_prebuilt_path(tmp_path))
+    (base_bin / "curl").unlink()
+
+    # Local archive + plaintext http:// --sha256 must fail with exit 2 before writes.
+    bad_prefix = tmp_path / "bad-prefix"
+    bad_res = _run(
+        [
+            "--archive",
+            str(archive),
+            "--sha256",
+            "http://example.invalid/SHA256SUMS",
+            "--prefix",
+            str(bad_prefix),
+            "--skills-root",
+            str(tmp_path / "bad-roles"),
+        ],
+        env={"PATH": str(base_bin)},
+        from_source=False,
+    )
+    assert bad_res.returncode == 2
+    assert "http://" in bad_res.stderr
+    assert not bad_prefix.exists()
+
+    # Local archive without curl installs cleanly offline (both with and without local sha256).
+    for suffix, extra in [("no-sha", []), ("with-sha", ["--sha256", str(sha_file)])]:
+        prefix = tmp_path / f"offline-{suffix}-prefix"
+        roles = tmp_path / f"offline-{suffix}-roles"
+        res = _run(
+            ["--archive", str(archive), *extra, "--prefix", str(prefix), "--skills-root", str(roles)],
+            env={"PATH": str(base_bin)},
+            from_source=False,
+        )
+        assert res.returncode == 0, res.stderr
+        _assert_roles(roles)
+
+
+def test_https_archive_and_https_sha256_enforce_proto_and_preserve_current_on_bad_digest(
+    tmp_path: Path,
+) -> None:
+    archive, sha_file = _make_prebuilt_bundle(tmp_path)
+    base_bin = Path(_prebuilt_path(tmp_path))
+    (base_bin / "curl").unlink()
+    curl_log = tmp_path / "curl.log"
+    archive_url = f"https://example.invalid/releases/{archive.name}"
+    sha_url = "https://example.invalid/releases/SHA256SUMS"
+    bad_sha_url = "https://example.invalid/releases/BAD_SHA256SUMS"
+    bad_sha_file = tmp_path / "BAD_SHA256SUMS"
+    bad_sha_file.write_text(f"{'0' * 64}  {archive.name}\n", encoding="utf-8")
+
+    (base_bin / "curl").write_text(
+        f"""#!{sys.executable}
+import pathlib, shutil, sys
+args = sys.argv[1:]
+with open({str(curl_log)!r}, "a", encoding="utf-8") as log:
+    log.write(" ".join(args) + "\\n")
+assert "--proto" in args and "=https" in args, args
+assert "--proto-redir" in args, args
+out = args[args.index("-o") + 1]
+url = next(a for a in args if a.lower().startswith("https://"))
+mapping = {{
+    {archive_url!r}: {str(archive)!r},
+    {sha_url!r}: {str(sha_file)!r},
+    {bad_sha_url!r}: {str(bad_sha_file)!r},
+}}
+if url not in mapping:
+    raise SystemExit(22)
+shutil.copyfile(mapping[url], out)
+""",
+        encoding="utf-8",
+    )
+    (base_bin / "curl").chmod(0o755)
+
+    prefix = tmp_path / "https-prefix"
+    roles = tmp_path / "https-roles"
+    ok = _run(
+        [
+            "--archive",
+            archive_url,
+            "--sha256",
+            sha_url,
+            "--prefix",
+            str(prefix),
+            "--skills-root",
+            str(roles),
+        ],
+        env={"PATH": str(base_bin)},
+        from_source=False,
+    )
+    assert ok.returncode == 0, ok.stderr
+    _assert_roles(roles)
+    previous_current = (prefix / "share/deck/current").readlink()
+    logged = curl_log.read_text(encoding="utf-8").splitlines()
+    assert len(logged) == 2
+    assert all("--proto =https --proto-redir =https" in line for line in logged)
+
+    # Bad remote SHA-256 must fail before switching current, leaving existing install intact.
+    bad = _run(
+        [
+            "--archive",
+            archive_url,
+            "--sha256",
+            bad_sha_url,
+            "--prefix",
+            str(prefix),
+            "--skills-root",
+            str(roles),
+        ],
+        env={"PATH": str(base_bin)},
+        from_source=False,
+    )
+    assert bad.returncode != 0
+    assert "SHA-256" in bad.stderr
+    assert (prefix / "share/deck/current").readlink() == previous_current
