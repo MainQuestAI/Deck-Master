@@ -4,8 +4,10 @@ import argparse
 from dataclasses import asdict
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
+from urllib.parse import unquote, urlsplit
 import xml.etree.ElementTree as ET
 
 from .errors import InputError, SourceUnreadable
@@ -25,6 +27,167 @@ def _require_str(job, key):
     return value
 
 
+_XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
+_XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
+_CSS_URL_RE = re.compile(r"url\s*\(([^)]*)\)", re.IGNORECASE)
+_CSS_IMPORT_RE = re.compile(r"@import\b", re.IGNORECASE)
+_SVG_MAX_LINK_DEPTH = 4
+
+
+def _validate_svg_relative_target(svg_dir, href, seen, depth):
+    from PIL import Image, UnidentifiedImageError
+
+    if href.startswith("//") or href.startswith("\\\\"):
+        raise InputError(
+            "SVG 素材包含远程或网络共享配图链接，素材导入不允许加载远程资源；"
+            "请将配图下载到 SVG 同目录并改用相对路径，或改用内嵌 data: URI 后重试"
+        )
+    parsed = urlsplit(href)
+    if parsed.scheme:
+        scheme = parsed.scheme.lower()
+        if scheme in ("http", "https", "ftp"):
+            raise InputError(
+                "SVG 素材包含远程配图链接，素材导入不允许加载远程资源；"
+                "请将配图下载到 SVG 同目录并改用相对路径，或改用内嵌 data: URI 后重试"
+            )
+        if scheme == "file":
+            raise InputError(
+                "SVG 素材包含 file:// 本地路径配图，不允许跨目录引用；"
+                "请将配图放入 SVG 同目录并改用相对路径，或改用内嵌 data: URI 后重试"
+            )
+        raise InputError(
+            "SVG 素材包含不支持的配图路径或协议；"
+            "请将配图放入 SVG 同目录并改用相对路径，或改用内嵌 data: URI 后重试"
+        )
+    raw_rel = unquote(parsed.path)
+    if not raw_rel:
+        raise InputError(
+            "SVG 素材中的配图路径无效；请填写同目录相对路径或改用内嵌 data: URI 后重试"
+        )
+    rel_path = Path(raw_rel)
+    if raw_rel.startswith(("/", "\\")) or "\\" in raw_rel or rel_path.is_absolute():
+        raise InputError(
+            "SVG 素材不允许绝对路径配图；请将配图放入 SVG 同目录并改用相对路径，或改用内嵌 data: URI 后重试"
+        )
+    if ".." in rel_path.parts:
+        raise InputError(
+            "SVG 素材不允许通过 ../ 引用目录外配图；请将配图放入 SVG 同目录并改用相对路径，或改用内嵌 data: URI 后重试"
+        )
+    candidate = (svg_dir / rel_path).resolve()
+    if not candidate.is_relative_to(svg_dir):
+        raise InputError(
+            "SVG 素材的配图指向 SVG 所在目录之外（如目录外软链接）；"
+            "请将配图放入 SVG 同目录内，或改用内嵌 data: URI 后重试"
+        )
+    if not candidate.is_file():
+        raise InputError(
+            f"SVG 素材引用的同目录配图不存在（{raw_rel}）；"
+            "请补齐该配图文件，或改用内嵌 data: URI / 导出为 PNG 后重新添加"
+        )
+    if candidate.suffix.lower() == ".svg":
+        _validate_svg_asset_links(candidate, _seen=seen, _depth=depth + 1)
+        return
+    try:
+        with Image.open(candidate) as linked:
+            linked.verify()
+    except Image.DecompressionBombError as exc:
+        raise InputError(f"SVG 配图像素超出安全上限：{exc}") from exc
+    except (UnidentifiedImageError, OSError) as exc:
+        raise InputError(
+            f"SVG 素材引用的同目录配图无法读取（{raw_rel}）：{exc}；请更换有效图片或导出为 PNG 后重试"
+        ) from exc
+
+
+def _validate_svg_css_urls(css_text):
+    if not css_text:
+        return
+    if _CSS_IMPORT_RE.search(css_text):
+        raise InputError(
+            "SVG 素材不允许外部 CSS @import；请将样式内联或导出为 PNG 后重新添加"
+        )
+    for match in _CSS_URL_RE.findall(css_text):
+        target = match.strip().strip("\"'")
+        if not target or target.startswith("#") or target.lower().startswith("data:"):
+            continue
+        raise InputError(
+            "SVG 素材不允许引用外部样式资源；请改为内联样式或导出为 PNG 后重新添加"
+        )
+
+
+def _validate_svg_asset_links(svg_path, *, _seen=None, _depth=0):
+    """Validate linked assets in an ordinary SVG before rsvg-convert rasterizes it.
+
+    rsvg-convert silently skips missing or unreadable <image> files and produces
+    a blank PNG; validating here fails loudly with exit code 2 while allowing
+    self-contained SVGs, data: URIs, and existing relative files inside the SVG
+    directory. Export and template sanitization remain strictly self-contained.
+    """
+    from lxml import etree as lxml_et
+
+    if _depth > _SVG_MAX_LINK_DEPTH:
+        raise InputError("SVG 素材的嵌套引用层级过深；请展平或导出为 PNG 后重新添加")
+    resolved = svg_path.resolve()
+    seen = set() if _seen is None else _seen
+    if resolved in seen:
+        return
+    seen.add(resolved)
+    try:
+        raw = resolved.read_bytes()
+    except OSError as exc:
+        raise InputError(f"无法读取 SVG 素材文件：{exc}") from exc
+    if b"<!ENTITY" in raw.upper():
+        raise InputError("SVG 素材不能包含 XML 实体声明；请移除实体声明后重新添加")
+    parser = lxml_et.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+    try:
+        root = lxml_et.fromstring(raw, parser=parser)
+    except lxml_et.XMLSyntaxError:
+        # Leave malformed XML to rsvg-convert so broken files keep existing tool-failure semantics.
+        return
+    svg_dir = resolved.parent
+    for elem in root.iter():
+        if not isinstance(elem.tag, str):
+            continue
+        if _XML_BASE in elem.attrib or "xml:base" in elem.attrib:
+            raise InputError(
+                "SVG 素材不允许使用 xml:base 改写资源基准路径；请移除 xml:base 并使用同目录相对路径后重试"
+            )
+        local = elem.tag.rsplit("}", 1)[-1]
+        if local == "style":
+            _validate_svg_css_urls(elem.text or "")
+        style_attr = elem.get("style")
+        if style_attr:
+            _validate_svg_css_urls(style_attr)
+        for attr_name, attr_val in elem.attrib.items():
+            attr_local = attr_name.rsplit("}", 1)[-1]
+            if attr_local != "style" and _CSS_URL_RE.search(attr_val):
+                _validate_svg_css_urls(attr_val)
+        if local not in ("image", "feImage", "use"):
+            continue
+        hrefs = []
+        for key in ("href", _XLINK_HREF):
+            if key in elem.attrib:
+                hrefs.append(elem.attrib[key])
+        if local in ("image", "feImage") and not hrefs:
+            raise InputError(
+                "SVG 素材中的配图元素缺少 href 引用；请填写同目录相对路径或改用内嵌 data: URI 后重试"
+            )
+        for raw_href in hrefs:
+            href = raw_href.strip()
+            if not href:
+                raise InputError(
+                    "SVG 素材中的配图引用为空；请填写同目录相对路径或改用内嵌 data: URI，也可导出为 PNG 后重新添加"
+                )
+            if href.startswith("#"):
+                if local == "image":
+                    raise InputError(
+                        "SVG 素材的 <image> 不能使用页内 # 引用；请改用同目录相对路径、内嵌 data: URI 或导出为 PNG 后重新添加"
+                    )
+                continue
+            if href.lower().startswith("data:"):
+                continue
+            _validate_svg_relative_target(svg_dir, href, seen, _depth)
+
+
 def _normalize_image(job):
     from PIL import Image, ImageOps, UnidentifiedImageError
     from .render import executable
@@ -34,6 +197,7 @@ def _normalize_image(job):
     if job.get("svg"):
         from .render import format_process_failure, format_process_timeout
 
+        _validate_svg_asset_links(path)
         rsvg = executable("rsvg-convert")
         try:
             completed = subprocess.run(

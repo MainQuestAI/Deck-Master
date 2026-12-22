@@ -53,6 +53,16 @@ _VALID_SHAPE_TYPES = (
     | {member.xml_value for member in MSO_SHAPE if member.xml_value}
 )
 
+# OOXML ECMA-376 cxnLst indices shared by preset rect and roundRect.
+ARROW_CONNECTION_SITES = {
+    "top": "0",
+    "left": "1",
+    "bottom": "2",
+    "right": "3",
+}
+_VALID_ARROW_SITES = set(ARROW_CONNECTION_SITES) | {"auto"}
+_CONNECTABLE_SHAPE_TYPES = {"rect", "roundRect"}
+
 ICONS = Path(__file__).resolve().parents[1] / "resources" / "icons" / "tabler-outline"
 NS = {
     "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
@@ -146,6 +156,33 @@ def _validate_text_style_options(item, where):
     for field in ("font", "align", "valign"):
         if field in item:
             _validate_optional_str(item[field], f"{where}.{field}")
+
+
+def _validate_arrow_endpoint(value, where, shape_types):
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ValueError(f"{where} 必须是对象")
+    unknown = sorted(set(value) - {"ref", "site"})
+    if unknown:
+        raise ValueError(f"{where} 包含不支持的字段：{'、'.join(unknown)}")
+    ref = value.get("ref")
+    if not isinstance(ref, str) or not ref.strip():
+        raise ValueError(f"{where}.ref 必须是非空字符串")
+    if ref not in shape_types:
+        raise ValueError(f"{where}.ref 指向的同页形状不存在：{ref}")
+    target_type = shape_types[ref]
+    if target_type not in _CONNECTABLE_SHAPE_TYPES:
+        raise ValueError(
+            f"{where}.ref 仅支持连接同页 rect 或 roundRect 形状：{ref}（当前为 {target_type}）"
+        )
+    site = value.get("site")
+    if site is not None:
+        if not isinstance(site, str) or site not in _VALID_ARROW_SITES:
+            raise ValueError(
+                f"{where}.site 不支持的连接位点：{site!r}（仅支持 top/left/bottom/right/auto）"
+            )
+    return ref
 
 
 def inside_box(bbox, w, h):
@@ -457,6 +494,8 @@ def validate_structure(plan):
         "arrow": {"start": list, "end": list}, "icon": {"icon_id": str},
         "image": {"file": str}, "table": {"col_widths": list, "row_heights": list, "cells": list},
     }
+    shape_types = {}
+    arrow_ops = []
     for index, op in enumerate(plan["ops"]):
         where = f"ops[{index}]"
         fields(op, {"op": str}, where)
@@ -472,6 +511,7 @@ def validate_structure(plan):
             if "width" in op:
                 _positive_number(op["width"], f"{where}.width")
             _validate_arrowheads_option(op, where)
+            arrow_ops.append((index, op))
         else:
             inside_box(op.get("bbox"), w, h)
         if kind == "text":
@@ -480,6 +520,13 @@ def validate_structure(plan):
             _validate_text_style_options(op, where)
         if kind == "shape":
             _validate_shape_type(op["type"], f"{where}.type")
+            if "id" in op and op["id"] is not None:
+                shape_id = op["id"]
+                if not isinstance(shape_id, str) or not shape_id.strip():
+                    raise ValueError(f"{where}.id 必须是非空字符串")
+                if shape_id in shape_types:
+                    raise ValueError(f"{where}.id 重复：{shape_id}")
+                shape_types[shape_id] = op["type"]
             if "radius" in op:
                 if op["type"] not in ("rect", "roundRect"):
                     raise ValueError(f"{where}.radius：圆角只用于矩形")
@@ -514,6 +561,13 @@ def validate_structure(plan):
                     if "size" in cell:
                         _positive_number(cell["size"], f"{cell_where}.size")
                     _validate_text_style_options(cell, cell_where)
+    # Validate arrow bindings after scanning all ops so connectors may appear before target shapes.
+    for index, op in arrow_ops:
+        where = f"ops[{index}]"
+        from_ref = _validate_arrow_endpoint(op.get("from"), f"{where}.from", shape_types)
+        to_ref = _validate_arrow_endpoint(op.get("to"), f"{where}.to", shape_types)
+        if from_ref is not None and to_ref is not None and from_ref == to_ref:
+            raise ValueError(f"{where}.to.ref 不能与 from.ref 指向同一个形状：{to_ref}")
 
 
 def validate_plan(plan, page):
