@@ -193,3 +193,139 @@ def test_svg_error_exits_2_with_structured_diagnostic_and_internal_bug_exits_4(t
     )
     assert bug_out.returncode == 4
     assert "KeyError" in bug_out.stderr
+
+
+def _run_normalize_svg(tmp_path, svg_path, out_name="out.png"):
+    out = tmp_path / out_name
+    job = tmp_path / f"{out_name}.job.json"
+    job.write_text(json.dumps({"path": str(svg_path), "output": str(out), "svg": True}), encoding="utf-8")
+    other_cwd = tmp_path / "isolated-cwd"
+    other_cwd.mkdir(exist_ok=True)
+    res = subprocess.run(
+        [sys.executable, "-m", "deck_tools", "normalize-image", str(job)],
+        cwd=other_cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return res, out
+
+
+def test_normalize_svg_accepts_self_contained_data_uri_and_same_dir_linked_images(tmp_path):
+    import base64
+    import io
+    import shutil
+    from PIL import Image
+
+    if shutil.which("rsvg-convert") is None:
+        pytest.skip("rsvg-convert not installed")
+
+    asset_dir = tmp_path / "svg-assets"
+    sub_dir = asset_dir / "nested"
+    sub_dir.mkdir(parents=True)
+
+    # 1. Self-contained vector SVG -> blue pixels.
+    standalone = asset_dir / "standalone.svg"
+    standalone.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">'
+        '<rect width="12" height="12" fill="#0000ff"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    res, out = _run_normalize_svg(tmp_path, standalone, "standalone.png")
+    assert res.returncode == 0, res.stderr
+    with Image.open(out) as im:
+        assert im.convert("RGB").getpixel((6, 6)) == (0, 0, 255)
+
+    # 2. Same-dir relative linked PNG (plus nested subdir) -> red pixels rendered from sibling file.
+    red_png = sub_dir / "red.png"
+    Image.new("RGB", (12, 12), (255, 0, 0)).save(red_png)
+    linked = asset_dir / "linked.svg"
+    linked.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">'
+        '<image href="nested/red.png" width="12" height="12"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    res, out = _run_normalize_svg(tmp_path, linked, "linked.png")
+    assert res.returncode == 0, res.stderr
+    with Image.open(out) as im:
+        assert im.convert("RGB").getpixel((6, 6)) == (255, 0, 0)
+
+    # 3. Embedded data: URI -> green pixels.
+    buf = io.BytesIO()
+    Image.new("RGB", (12, 12), (0, 200, 0)).save(buf, format="PNG")
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    embedded = asset_dir / "embedded.svg"
+    embedded.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">'
+        f'<image href="data:image/png;base64,{b64}" width="12" height="12"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    res, out = _run_normalize_svg(tmp_path, embedded, "embedded.png")
+    assert res.returncode == 0, res.stderr
+    with Image.open(out) as im:
+        assert im.convert("RGB").getpixel((6, 6)) == (0, 200, 0)
+
+
+@pytest.mark.parametrize(
+    "case_name,href_template,expected_hint",
+    [
+        ("missing", "missing.png", "不存在"),
+        ("parent_escape", "../outside.png", "../"),
+        ("symlink_escape", "link-out.png", "目录之外"),
+        ("remote_https", "https://example.invalid/pic.png?token=secret-value", "远程"),
+        ("remote_http", "http://example.invalid/pic.png", "远程"),
+        ("file_scheme", "file:///etc/hosts", "file://"),
+        ("absolute_path", "{outside_abs}", "绝对路径"),
+        ("empty_href", "   ", "为空"),
+        ("corrupt_sibling", "corrupt.png", "无法读取"),
+    ],
+)
+def test_normalize_svg_rejects_missing_escaping_or_remote_linked_images(
+    tmp_path, case_name, href_template, expected_hint
+):
+    from PIL import Image
+
+    outside = tmp_path / "outside.png"
+    Image.new("RGB", (8, 8), (255, 0, 0)).save(outside)
+
+    asset_dir = tmp_path / f"case-{case_name}"
+    asset_dir.mkdir()
+    (asset_dir / "link-out.png").symlink_to(outside)
+    (asset_dir / "corrupt.png").write_bytes(b"not-a-valid-png")
+
+    href = href_template.format(outside_abs=str(outside.resolve()))
+    svg = asset_dir / "bad.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">'
+        f'<image xlink:href="{href}" xmlns:xlink="http://www.w3.org/1999/xlink" width="12" height="12"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    res, out = _run_normalize_svg(tmp_path, svg, f"{case_name}.png")
+    assert res.returncode == 2, res.stderr
+    assert not res.stdout
+    assert expected_hint in res.stderr
+    assert "secret-value" not in res.stderr
+    assert not out.exists()
+
+
+def test_normalize_svg_rejects_xml_base_override(tmp_path):
+    from PIL import Image
+
+    asset_dir = tmp_path / "xml-base"
+    asset_dir.mkdir()
+    Image.new("RGB", (8, 8), (255, 0, 0)).save(asset_dir / "pic.png")
+    svg = asset_dir / "override.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" xml:base="file:///etc/" width="12" height="12">'
+        '<image href="pic.png" width="12" height="12"/>'
+        "</svg>",
+        encoding="utf-8",
+    )
+    res, out = _run_normalize_svg(tmp_path, svg, "xml-base.png")
+    assert res.returncode == 2, res.stderr
+    assert "xml:base" in res.stderr
+    assert not out.exists()

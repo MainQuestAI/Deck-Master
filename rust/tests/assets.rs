@@ -1149,3 +1149,97 @@ fn uppercase_mixed_and_lowercase_png_imports_canonicalize_consistently_and_rejec
         deck::error::Error::Input(_) | deck::error::Error::Tool(_)
     ));
 }
+
+#[test]
+fn svg_asset_allows_same_dir_linked_image_and_rejects_missing_or_remote_links() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    setup(path);
+
+    let asset_dir = path.join("svg-pack");
+    std::fs::create_dir(&asset_dir).unwrap();
+    let sibling = asset_dir.join("badge.png");
+    bitmap(&sibling, "#ff0000");
+
+    let valid_svg = asset_dir.join("valid-linked.svg");
+    std::fs::write(
+        &valid_svg,
+        "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><image href='badge.png' width='8' height='8'/></svg>",
+    )
+    .unwrap();
+
+    match ops::asset_add(path, "linked-badge", &valid_svg, &["p1".into()], "", "") {
+        Ok(result) => {
+            let file = result["asset"]["file"].as_str().unwrap();
+            assert!(file.ends_with(".png"));
+            let stored = Store::open(path).unwrap().file(file).unwrap();
+            let python = std::env::var_os("DECK_TOOLS_PYTHON").expect(
+                "DECK_TOOLS_PYTHON must be set to this worktree's .venv/bin/python (see AGENTS.md §3)",
+            );
+            let check = Command::new(python)
+                .args([
+                    "-c",
+                    "from PIL import Image; import sys; im=Image.open(sys.argv[1]).convert('RGB'); assert im.size==(8,8); assert im.getpixel((4,4))==(255,0,0), im.getpixel((4,4))",
+                ])
+                .arg(&stored)
+                .output()
+                .unwrap();
+            assert!(
+                check.status.success(),
+                "{}",
+                String::from_utf8_lossy(&check.stderr)
+            );
+        }
+        Err(deck::error::Error::NeedsTool(msg)) => {
+            assert!(msg.contains("rsvg-convert"));
+        }
+        Err(other) => panic!("unexpected error for valid linked SVG: {other}"),
+    }
+
+    // Missing sibling, parent escape, and remote link must all exit 2 (Error::Input)
+    // without adding files or bumping version.
+    let before = ops::get(path, None).unwrap();
+    let files_dir = path.join(".deck/files");
+    let before_files: Vec<_> = std::fs::read_dir(&files_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    for (name, href, expected) in [
+        ("missing.svg", "missing.png", "不存在"),
+        ("escape.svg", "../outside.png", "../"),
+        ("remote.svg", "https://example.invalid/pic.png", "远程"),
+    ] {
+        let bad_svg = asset_dir.join(name);
+        std::fs::write(
+            &bad_svg,
+            format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><image href='{href}' width='8' height='8'/></svg>"
+            ),
+        )
+        .unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_deck"))
+            .arg("--project")
+            .arg(path)
+            .args(["asset", "add", name])
+            .arg(&bad_svg)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "case {name}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(expected),
+            "case {name}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(ops::get(path, None).unwrap(), before);
+        let after_files: Vec<_> = std::fs::read_dir(&files_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(after_files, before_files);
+    }
+}
