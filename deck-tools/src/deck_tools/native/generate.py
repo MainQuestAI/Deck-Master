@@ -24,6 +24,7 @@ from pptx.util import Emu, Pt
 
 from ..render import NeedsTool, RendererError, executable, run
 from .plan import (
+    ARROW_CONNECTION_SITES,
     DEFAULT_FONT,
     ICONS,
     NS,
@@ -236,7 +237,7 @@ def _add_text_op(slide, op: dict, emu_per_px: float, object_name: str) -> None:
         _set_run_fonts(run, family)
 
 
-def _add_shape_op(slide, op: dict, emu_per_px: float, object_name: str) -> None:
+def _add_shape_op(slide, op: dict, emu_per_px: float, object_name: str):
     x, y, w, h = op["bbox"]
     shape_type = op["type"]
     if shape_type != "custom":
@@ -312,9 +313,122 @@ def _add_shape_op(slide, op: dict, emu_per_px: float, object_name: str) -> None:
 
     _apply_fill_xml(sp_pr, op.get("fill", "FFFFFF"), op.get("transparency", 0))
     _apply_line_xml(sp_pr, op.get("line"), emu_per_px)
+    return shape
 
 
-def _add_arrow_op(slide, op: dict, emu_per_px: float, object_name: str) -> None:
+def _rect_site_point(bbox: list[float], site: str) -> tuple[float, float]:
+    x, y, w, h = bbox
+    if site == "top":
+        return (x + w / 2, y)
+    if site == "left":
+        return (x, y + h / 2)
+    if site == "bottom":
+        return (x + w / 2, y + h)
+    return (x + w, y + h / 2)
+
+
+def _rect_site_idx(site: str, flip: dict | None) -> str:
+    flip = flip or {}
+    mapped = site
+    if flip.get("h") and site == "left":
+        mapped = "right"
+    elif flip.get("h") and site == "right":
+        mapped = "left"
+    elif flip.get("v") and site == "top":
+        mapped = "bottom"
+    elif flip.get("v") and site == "bottom":
+        mapped = "top"
+    return ARROW_CONNECTION_SITES[mapped]
+
+
+def _choose_auto_site(bbox: list[float], other_point: tuple[float, float]) -> str:
+    ox, oy = other_point
+    best_site = "right"
+    best_dist = float("inf")
+    for site in ("top", "left", "bottom", "right"):
+        px, py = _rect_site_point(bbox, site)
+        dist = (px - ox) ** 2 + (py - oy) ** 2
+        if dist < best_dist:
+            best_dist = dist
+            best_site = site
+    return best_site
+
+
+def _resolve_arrow_endpoints(
+    op: dict,
+    shape_geoms: dict[str, tuple[list[float], dict | None]],
+) -> tuple[list[float], list[float], tuple[str, str] | None, tuple[str, str] | None]:
+    from_spec = op.get("from")
+    to_spec = op.get("to")
+    start_pt = (float(op["start"][0]), float(op["start"][1]))
+    end_pt = (float(op["end"][0]), float(op["end"][1]))
+    from_site = None
+    to_site = None
+
+    if from_spec is not None:
+        raw_site = from_spec.get("site")
+        if raw_site in ARROW_CONNECTION_SITES:
+            from_site = raw_site
+            start_pt = _rect_site_point(shape_geoms[from_spec["ref"]][0], from_site)
+    if to_spec is not None:
+        raw_site = to_spec.get("site")
+        if raw_site in ARROW_CONNECTION_SITES:
+            to_site = raw_site
+            end_pt = _rect_site_point(shape_geoms[to_spec["ref"]][0], to_site)
+
+    if from_spec is not None and from_site is None:
+        from_bbox = shape_geoms[from_spec["ref"]][0]
+        if to_spec is not None and to_site is None:
+            tx, ty, tw, th = shape_geoms[to_spec["ref"]][0]
+            other_pt = (tx + tw / 2, ty + th / 2)
+        else:
+            other_pt = end_pt
+        from_site = _choose_auto_site(from_bbox, other_pt)
+        start_pt = _rect_site_point(from_bbox, from_site)
+
+    if to_spec is not None and to_site is None:
+        to_bbox = shape_geoms[to_spec["ref"]][0]
+        to_site = _choose_auto_site(to_bbox, start_pt)
+        end_pt = _rect_site_point(to_bbox, to_site)
+
+    from_binding = None
+    if from_spec is not None and from_site is not None:
+        ref = from_spec["ref"]
+        from_binding = (ref, _rect_site_idx(from_site, shape_geoms[ref][1]))
+    to_binding = None
+    if to_spec is not None and to_site is not None:
+        ref = to_spec["ref"]
+        to_binding = (ref, _rect_site_idx(to_site, shape_geoms[ref][1]))
+    return [start_pt[0], start_pt[1]], [end_pt[0], end_pt[1]], from_binding, to_binding
+
+
+def _attach_connector_bindings(
+    connector,
+    from_binding: tuple[str, str] | None,
+    to_binding: tuple[str, str] | None,
+    shape_id_map: dict[str, int],
+) -> None:
+    cnv = connector._element.find(f"{{{_P_NS}}}nvCxnSpPr/{{{_P_NS}}}cNvCxnSpPr")
+    if cnv is None:
+        return
+    for tag in ("stCxn", "endCxn"):
+        existing = cnv.find(f"{{{_A_NS}}}{tag}")
+        if existing is not None:
+            cnv.remove(existing)
+    ext_lst = cnv.find(f"{{{_A_NS}}}extLst")
+    insert_at = list(cnv).index(ext_lst) if ext_lst is not None else len(cnv)
+    if from_binding is not None:
+        ref_id, site_idx = from_binding
+        st_cxn = etree.Element(f"{{{_A_NS}}}stCxn", id=str(shape_id_map[ref_id]), idx=site_idx)
+        cnv.insert(insert_at, st_cxn)
+        insert_at += 1
+    if to_binding is not None:
+        ref_id, site_idx = to_binding
+        end_cxn = etree.Element(f"{{{_A_NS}}}endCxn", id=str(shape_id_map[ref_id]), idx=site_idx)
+        cnv.insert(insert_at, end_cxn)
+
+
+def _add_arrow_op(slide, op: dict, emu_per_px: float, object_name: str):
     x1, y1 = op["start"]
     x2, y2 = op["end"]
     connector = slide.shapes.add_connector(
@@ -337,6 +451,7 @@ def _add_arrow_op(slide, op: dict, emu_per_px: float, object_name: str) -> None:
         },
         emu_per_px,
     )
+    return connector
 
 
 def _add_icon_op(
@@ -616,6 +731,13 @@ def emit_native_slide(
     offset_x = (int(prs.slide_width) / scale - plan["canvas_px"]["w"]) / 2
     offset_y = (int(prs.slide_height) / scale - plan["canvas_px"]["h"]) / 2
     page_id = page.get("id") or plan.get("page")
+    shape_geoms: dict[str, tuple[list[float], dict | None]] = {}
+    for original in plan["ops"]:
+        if original["op"] == "shape" and original.get("id") is not None:
+            sx, sy, sw, sh = original["bbox"]
+            shape_geoms[original["id"]] = ([sx + offset_x, sy + offset_y, sw, sh], original.get("flip"))
+    shape_id_map: dict[str, int] = {}
+    pending_bindings: list[tuple[object, tuple[str, str] | None, tuple[str, str] | None]] = []
     for idx, original in enumerate(plan["ops"]):
         op = dict(original)
         if op["op"] == "arrow":
@@ -629,9 +751,16 @@ def emit_native_slide(
         if kind == "text":
             _add_text_op(slide, op, scale, object_name)
         elif kind == "shape":
-            _add_shape_op(slide, op, scale, object_name)
+            shape = _add_shape_op(slide, op, scale, object_name)
+            if op.get("id") is not None:
+                shape_id_map[op["id"]] = shape.shape_id
         elif kind == "arrow":
-            _add_arrow_op(slide, op, scale, object_name)
+            start_pt, end_pt, from_binding, to_binding = _resolve_arrow_endpoints(op, shape_geoms)
+            op["start"] = start_pt
+            op["end"] = end_pt
+            connector = _add_arrow_op(slide, op, scale, object_name)
+            if from_binding is not None or to_binding is not None:
+                pending_bindings.append((connector, from_binding, to_binding))
         elif kind == "icon":
             _add_icon_op(slide, op, scale, object_name, icons_dir, warnings, page_id=page_id)
         elif kind == "image":
@@ -640,6 +769,8 @@ def emit_native_slide(
             _add_table_op(slide, op, scale, object_name)
         else:
             raise ValueError(f"不支持的原语：{kind}")
+    for connector, from_binding, to_binding in pending_bindings:
+        _attach_connector_bindings(connector, from_binding, to_binding, shape_id_map)
 
     notes_text = page.get("notes") or ""
     _write_notes(slide, notes_text)

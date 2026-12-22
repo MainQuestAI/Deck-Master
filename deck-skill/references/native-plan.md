@@ -17,8 +17,8 @@
 | op | 必填与常用字段 |
 | --- | --- |
 | `text` | `text, atom_id, bbox:[x,y,w,h], size, color, weight`（`bold` 或数值），`align`（`left`/`center`/`right`/`justify`），`valign`（`top`/`center`/`bottom`），可选 `repeat:true`、`font`（已安装字体，默认 `Noto Sans CJK SC`） |
-| `shape` | `type`（OOXML 预设形状名，如 `rect`/`roundRect`/`ellipse`/`triangle`/`diamond`/`chevron`/`rightArrow`，或 `custom`），`bbox, fill`（十六进制或 `"none"`），`line:{color,width,arrowheads?}`, `transparency`（0–100），`radius, flip:{h,v}`；`custom` 另加 `points:[[x,y],...]`（bbox 内局部点）与可选 `closed:true` |
-| `arrow` | `start:[x,y], end:[x,y], color, width, arrowheads:{start?,end?}`；箭头端取 `triangle`/`arrow`/`stealth`/`diamond`/`oval`/`none` |
+| `shape` | `type`（OOXML 预设形状名，如 `rect`/`roundRect`/`ellipse`/`triangle`/`diamond`/`chevron`/`rightArrow`，或 `custom`），`bbox, fill`（十六进制或 `"none"`），`line:{color,width,arrowheads?}`, `transparency`（0–100），`radius, flip:{h,v}`，可选同页唯一 `id`（供直线箭头端点引用）；`custom` 另加 `points:[[x,y],...]`（bbox 内局部点）与可选 `closed:true` |
+| `arrow` | `start:[x,y], end:[x,y], color, width, arrowheads:{start?,end?}`；箭头端取 `triangle`/`arrow`/`stealth`/`diamond`/`oval`/`none`；可选 `from`/`to:{ref,site?}` 显式绑定同页 `rect`/`roundRect` 的 `id`（`site` 取 `top`/`left`/`bottom`/`right`/`auto`，省略或自由线仍按坐标生成，禁止同形状自连） |
 | `icon` | `icon_id:"tabler-outline/<名称>", bbox, color`；用 `deck icon search <关键词>` 检索可用名称 |
 | `image` | `file`（相对 plan 所在目录的 PNG/JPEG，可用 `deck run crop` 裁自本页原图），`bbox`；不得承载正文或 atom，单张面积不超过画布 40% |
 | `table` | `bbox, col_widths:[...], row_heights:[...], margin, header_style:{size,color,fill,weight,align,valign,margin}, cells:[[{text,atom_id,margin?,repeat?},...],...]`；表头算第一行，支持与 `text` 同形的文字样式及 `line:{color,width}`；`margin` 为非负数字或 `[上,右,下,左]`（原图像素），默认表头 `[5,8,5,8]`、正文 `[7,9,7,9]`，优先级为 `cell > header_style（表头）> table > 默认值` |
