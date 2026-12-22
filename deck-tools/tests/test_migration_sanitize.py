@@ -88,3 +88,38 @@ def test_text_safe_rejects_unc_share_path():
 
     with pytest.raises(OperationError, match="本机路径"):
         text_safe(r"见 \\fileserver\share\budget.xlsx", "slide1")
+
+
+def test_export_and_template_svg_sanitization_stays_strict_on_relative_links():
+    import io
+    import zipfile
+    from pptx import Presentation
+    from deck_tools.sanitize import OperationError, sanitize_template, svg as sanitize_svg
+
+    linked_svg = (
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">'
+        b'<image href="sibling.png" width="12" height="12"/>'
+        b"</svg>"
+    )
+    with pytest.raises(OperationError, match="not self-contained"):
+        sanitize_svg(linked_svg, "export.svg")
+
+    buf = io.BytesIO()
+    Presentation().save(buf)
+    tmpl_buf = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(buf.getvalue())) as src, zipfile.ZipFile(
+        tmpl_buf, "w", zipfile.ZIP_DEFLATED
+    ) as dst:
+        for info in src.infolist():
+            data = src.read(info)
+            if info.filename == "ppt/slideMasters/_rels/slideMaster1.xml.rels":
+                rel_tag = (
+                    b'<Relationship Id="rId99" '
+                    b'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" '
+                    b'Target="../media/logo.svg"/></Relationships>'
+                )
+                data = data.replace(b"</Relationships>", rel_tag)
+            dst.writestr(info, data)
+        dst.writestr("ppt/media/logo.svg", linked_svg)
+    with pytest.raises(OperationError, match="not self-contained"):
+        sanitize_template(tmpl_buf.getvalue(), "theme.pptx")

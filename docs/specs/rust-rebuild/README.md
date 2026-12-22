@@ -70,6 +70,7 @@ Rust 仅通过子进程数组参数调用 `deck_tools`，不嵌入 Python。方�
 - `pages[].content` 整体替换。新建或修改表格时，单元格按 `column_id` 对应列，省略时按位置补齐。列 ID 重复时可按相同位置消歧。无法对应唯一列或同一行重复指向同一列时拒绝保存，允许稀疏行和乱序引用。未改动的历史表格不触发此检查。
 - `restore N` 将历史版本复制为新版本，不删文件也不回滚 run/build。
 - `material add` 保存不可变原件副本后解析，缺工具记 `needs_tool`（退出 3）；`material text` 返回抽取文本 `path`、原件 `original_path` 及按需从原件恢复的看图定位（`visual_status`、`image_pages` 与可选 `visual_detail`），不新增持久字段也不写新版本；纯文本（`txt/md/json`）直接标 `plain_text`，缺解析工具或原件不可读时保留已有正文并将 `image_pages` 置 `null` 以区分未核实与已核实。`deck import <out> <new>` 只读导入已有 `legacy-export.v1` 档案。
+- 普通 SVG 素材导入归一化（`deck asset add` -> `normalize-image`）允许单文件 SVG、内嵌 `data:` URI 及解析后仍位于该 SVG 所在目录内的相对路径配图；缺失配图、不可读配图、越目录（`../`、绝对路径、目录外软链接、`xml:base`）或远程/协议链接（`http(s)://`、`file://` 等）在光栅化前退出 `2` 报错，不用空白占位替代；导出清洗与企业母版清洗（`sanitize` / `sanitize-template`）保持严格自包含，不放松外部链接限制。
 
 ### 4.2 Run、Native 还原与图标/裁图
 
