@@ -14,13 +14,13 @@ usage() {
   --prefix DIR             CLI 安装根目录（默认 ~/.local）
   --skills-root DIR        技能根目录（默认 ~/.codex/skills）
   --version TAG            改为下载该标签的预编译包（如 v2.0.0-rc1、v2.0.0；无目标平台附件时改用 --from-source）
-  --archive PATH|URL       使用指定的预编译压缩包（本地路径或 https URL）
-  --sha256 PATH|URL|HEX    预编译压缩包的 SHA-256 本地清单路径、远程清单 URL（如 HTTPS SHA256SUMS）或 64 位摘要
+  --archive PATH|URL       使用指定的预编译压缩包（本地路径或 https:// URL，不支持明文 http://）
+  --sha256 PATH|URL|HEX    预编译压缩包的 SHA-256 本地清单路径、https:// 远程清单 URL（如 SHA256SUMS）或 64 位摘要
   --from-source            从本地源码编译安装（需要 cargo 与 npm；这也是默认行为）
   --dry-run                打印计划并检查路径，不写入
 
 默认与 --from-source 相同，从本仓库源码编译，需要 Rust 与 Node。
-已有压缩包时用 --archive；远程 URL 必须同时提供 --sha256（本地清单路径、远程清单 URL 或 64 位摘要），本地文件可以省略。
+已有压缩包时用 --archive；远程下载仅支持 https://（不接受也不自动改写明文 http://），且必须同时提供 --sha256（本地清单路径、https:// 清单 URL 或 64 位摘要），本地压缩包文件可以离线安装并省略 --sha256。
 --version 会按当前平台（darwin-arm64 / linux-x86_64）下载该标签的预编译包；未传 --sha256 时默认配对同名 .sha256 URL，也可传同标签 HTTPS SHA256SUMS URL。下载失败或无目标平台包时请改回 --from-source。
 默认将 deck-master、deck-content、deck-design、deck-review 整个目录
 软链接到 ~/.codex/skills；--skills-root 更换目录。不再安装兼容入口 deck。
@@ -127,6 +127,29 @@ need() {
   }
 }
 
+is_http_url() {
+  case "$1" in
+    [Hh][Tt][Tt][Pp]://*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+is_https_url() {
+  case "$1" in
+    [Hh][Tt][Tt][Pp][Ss]://*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+if is_http_url "$archive_spec"; then
+  echo "install.sh: --archive 不支持明文 http:// 远程地址（不会自动改写地址）。请改用 https:// 地址并配对 --sha256，或先自行下载到本地后传入本地压缩包路径，也可改用 --from-source 从源码安装。" >&2
+  exit 2
+fi
+if is_http_url "$sha256_spec"; then
+  echo "install.sh: --sha256 不支持明文 http:// 远程地址（不会自动改写地址）。请改用 https:// 清单地址，或先自行下载后传入本地清单路径或 64 位 SHA-256 摘要，也可改用 --from-source 从源码安装。" >&2
+  exit 2
+fi
+
 if [ "$mode" = source ]; then
   need cargo
   need npm
@@ -151,18 +174,16 @@ else
       sha256_spec="${archive_spec}.sha256"
     fi
   fi
-  case "$archive_spec" in
-    http://*|https://*)
-      if [ -z "$sha256_spec" ]; then
-        echo "install.sh: --archive 是远程 URL 时必须提供 --sha256（本地清单路径、远程清单 URL 或 64 位摘要），不能跳过校验。本地文件可以省略 --sha256。请补上校验，或改用 --from-source 从源码安装。" >&2
-        exit 2
-      fi
-      need curl
-      ;;
-  esac
-  case "$sha256_spec" in
-    http://*|https://*) need curl ;;
-  esac
+  if is_https_url "$archive_spec"; then
+    if [ -z "$sha256_spec" ]; then
+      echo "install.sh: --archive 是远程 HTTPS URL 时必须提供 --sha256（本地清单路径、https:// 远程清单 URL 或 64 位摘要），不能跳过校验。本地文件可以省略 --sha256。请补上校验，或改用 --from-source 从源码安装。" >&2
+      exit 2
+    fi
+    need curl
+  fi
+  if is_https_url "$sha256_spec"; then
+    need curl
+  fi
   need tar
 fi
 
@@ -443,37 +464,31 @@ else
     stage_dir=$(mktemp -d "${TMPDIR:-/tmp}/deck-bundle.XXXXXXXX")
     trap 'rc=$?; rm -rf -- "$stage_dir"; install_failed "$rc"' ERR
     local_archive="${stage_dir}/bundle.tar.gz"
-    case "$archive_spec" in
-      http://*|https://*)
-        curl_code=0
-        curl -fsSL "$archive_spec" -o "$local_archive" || curl_code=$?
-        if [ "$curl_code" -ne 0 ]; then
-          echo "install.sh: 下载预编译包失败：${archive_spec}。公开的 GitHub Release 可能还没有这个附件。请核对标签和文件名，或改用 --from-source 从源码安装。" >&2
-          rm -rf -- "$stage_dir"
-          exit "$curl_code"
-        fi
-        ;;
-      *)
-        [ -f "$archive_spec" ] || { echo "install.sh: 找不到预编译包 ${archive_spec}" >&2; rm -rf -- "$stage_dir"; exit 2; }
-        cp "$archive_spec" "$local_archive"
-        ;;
-    esac
+    if is_https_url "$archive_spec"; then
+      curl_code=0
+      curl -fsSL --proto '=https' --proto-redir '=https' "$archive_spec" -o "$local_archive" || curl_code=$?
+      if [ "$curl_code" -ne 0 ]; then
+        echo "install.sh: 下载预编译包失败：${archive_spec}。公开的 GitHub Release 可能还没有这个附件。请核对标签和文件名，或改用 --from-source 从源码安装。" >&2
+        rm -rf -- "$stage_dir"
+        exit "$curl_code"
+      fi
+    else
+      [ -f "$archive_spec" ] || { echo "install.sh: 找不到预编译包 ${archive_spec}" >&2; rm -rf -- "$stage_dir"; exit 2; }
+      cp "$archive_spec" "$local_archive"
+    fi
     if [ -n "$sha256_spec" ]; then
       checksum_input="$sha256_spec"
-      case "$sha256_spec" in
-        http://*|https://*)
-          checksum_input="${stage_dir}/SHA256SUMS"
-          curl -fsSL "$sha256_spec" -o "$checksum_input"
-          ;;
-        *) ;;
-      esac
+      if is_https_url "$sha256_spec"; then
+        checksum_input="${stage_dir}/SHA256SUMS"
+        curl -fsSL --proto '=https' --proto-redir '=https' "$sha256_spec" -o "$checksum_input"
+      fi
       "$host_python" - "$local_archive" "$checksum_input" "$archive_spec" <<'VERIFY_SHA'
 import hashlib, pathlib, re, sys
 from urllib.parse import urlsplit, unquote
 archive = pathlib.Path(sys.argv[1])
 spec = sys.argv[2]
 raw = pathlib.Path(spec).read_text() if pathlib.Path(spec).is_file() else spec
-name = pathlib.Path(unquote(urlsplit(sys.argv[3]).path) if sys.argv[3].startswith(('http://', 'https://')) else sys.argv[3]).name
+name = pathlib.Path(unquote(urlsplit(sys.argv[3]).path) if sys.argv[3].lower().startswith('https://') else sys.argv[3]).name
 lines = [line.strip() for line in raw.splitlines() if line.strip()]
 if len(lines) == 1 and re.fullmatch(r'[0-9a-fA-F]{64}', lines[0]):
     expected = lines[0].lower()

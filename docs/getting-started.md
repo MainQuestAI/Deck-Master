@@ -52,11 +52,16 @@ For prebuilt bundles (`darwin-arm64` / `linux-x86_64`), check the published
 assets of your target tag in
 [GitHub Releases](https://github.com/MainQuestAI/Deck-Master/releases) (untested
 platforms are not promised; use `--from-source` when no target-platform bundle
-is available). Use `--archive` for an existing local file or HTTPS URL, or
+is available). Use `--archive` for an existing local file or `https://` URL, or
 `--version <tag>` when that release ships a bundle for your platform. Remote
-downloads require `--sha256`, which accepts a local checksum file path, a remote
-checksum URL (such as the tag's HTTPS `SHA256SUMS`), or a 64-hex digest; a local
-`--archive` file may omit `--sha256`. The bundle must contain `requirements.lock`.
+downloads require `https://` for both `--archive` and `--sha256` (plaintext
+`http://` URLs are rejected with exit code 2 without auto-rewriting; migrate
+scripts to `https://`, download externally and pass local file paths, or use
+`--from-source`). Remote `--archive` downloads also require `--sha256`, which
+accepts a local checksum file path, an `https://` checksum URL (such as the
+tag's `SHA256SUMS`), or a 64-hex digest; a local `--archive` file installs
+offline without `curl` and may omit `--sha256`. The bundle must contain
+`requirements.lock`.
 
 ```bash
 # Local prebuilt archive
