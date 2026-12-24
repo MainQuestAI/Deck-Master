@@ -1,9 +1,18 @@
 # Changelog
 
-## Unreleased
+## 2.0.0-rc1 — 2026-12-24
 
-- 新增独立候选版试用说明草案 [docs/releases/2.0.0-rc1.md](docs/releases/2.0.0-rc1.md)，补充 [docs/releases/2.0.0.md](docs/releases/2.0.0.md) 的 `v2.0.0` 预编译包安装示例与支持范围边界，并保留 2026-12-01 的 `2.0.0-pre` 历史记录与验证日期不变。
-- 统一 `scripts/install.sh` 帮助文案、缺参提示与 [docs/getting-started.md](docs/getting-started.md)，说明 `--sha256` 接受本地清单路径、远程清单 URL（如 HTTPS `SHA256SUMS`）或 64 位摘要，并保持默认 `--from-source` 与 `--prefix` / `--skills-root` 隔离安装方式不变。
+See [2.0.0-rc1 release notes](docs/releases/2.0.0-rc1.md) for trial scope,
+layered verification records, and known limitations. Source versions remain
+`2.0.0` across Rust `deck`, `deck-tools`, and WebUI; published as a GitHub
+prerelease (`v2.0.0-rc1`, `--prerelease --latest=false`) without changing the
+stable `v1.1.4` entry.
+
+- **Native 生成、连接线与回读**：`native_plan.v1` 向后兼容支持可选 `shape.id` 与直线箭头 `from`/`to` 矩形端点绑定（输出 `a:stCxn`/`a:endCxn`，保留纯坐标自由线与旧计划，#491）；回读新增标题完全遮挡检查（含 2-EMU 容差，#474、#483）与直接子级形状/表格越界检查（#475）；native 与混合构建的 `svg_png_fallback` 警告定位至具体页面并在 WebUI 分列默认构建与下载快照告警（#460）；补齐 native 计划可选字段校验、报错定位与不完整渲染清理（#430、#435、#440、#445、#476、#487）。
+- **素材、存储与审稿一致性**：普通 SVG 素材归一化入库前校验相对本地配图（允许同目录有效配图，拦截缺图、越界、`xml:base` 与远程链接，#490）；出稿审阅失效检测纳入 `framing.facts`、`framing.assumptions`、`brief.constraints`、`brief.task_type`、`brief.goal` 与 `thesis` 变化并绑定审阅版本（#420、#473）；`material text` 按需恢复图文页定位（#462）；加固 `style.canvas`、新增/变更 `style.assets` 唯一性与页绑定校验、入库扩展名小写归一与 HTTP 媒体类型大小写无关匹配（#418、#419、#421、#422、#467、#477、#478、#485）。
+- **WebUI、CLI 与 Skill 协作**：WebUI 完成暗色对比度、总览信息架构、页附带原图交接、评论审阅者展示与网页可执行错误提示优化（#406–#409、#417、#423、#429、#444、#449、#453、#479）；native `task.md` 写入当前 `run_id`/`page_id` 与 `--expected-file` 采用示例（#461）；补齐面向智能体的 CLI/Skill 写作与交接清晰度优化并去重四职责共享命令指引（#414、#415、#424–#428、#431–#434、#436–#439、#441–#443、#446–#448、#450–#452、#464）。
+- **安装、渲染诊断与发布护栏**：`scripts/install.sh` 停用远程明文 `http://` 下载并启用仅 HTTPS 重定向，保留本地路径离线安装（#492）；源码安装改用 `requirements.lock` 对齐预编译依赖、验证失败自动清理临时探测目录并保留退出码，安装与打包剥离平台元数据文件（#416、#463、#480–#482、#484）；渲染失败与超时统一回传脱敏诊断（含非 ASCII 路径与 Rust 兜底诊断，#465、#486）；发布工作流隔离手动演练权限、校验三包版本与双平台唯一 `SHA256SUMS`、区分 prerelease 标记与同名发版说明（#459、#469–#471）；CI 接入 CSS token lint 与隔离浏览器冒烟，消除 Pillow 像素遍历弃用警告（#466、#468、#472）。
+- **依赖更新**：`sha2` 0.11.3（#410）、`serde` 1.0.230（#455）、`serde_json` 1.0.157（#454）、`jsdom` 31.3.0（#458）、`playwright` 1.66.1（#397、#413、#456、#489）。
 
 ## 2.0.0 — preparation record, 2026-12-01
 

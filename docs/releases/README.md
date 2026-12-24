@@ -9,7 +9,7 @@ notes do not imply PyPI publication. Check
 
 | Version | Record date | Record |
 | --- | --- | --- |
-| 2.0.0-rc1 | draft | [2.0.0-rc1.md](2.0.0-rc1.md) — prerelease trial draft for `v2.0.0-rc1`; requires separate release authorization |
+| 2.0.0-rc1 | 2026-12-24 | [2.0.0-rc1.md](2.0.0-rc1.md) — prerelease tag `v2.0.0-rc1` |
 | 2.0.0 | 2026-12-01 | [2.0.0.md](2.0.0.md) — preparation record; authorized source tag `2.0.0-pre`; final `v2.0.0` and bundles follow separately |
 | 1.1.4 | 2026-11-26 | [1.1.4.md](1.1.4.md) — tag `v1.1.4` |
 | 1.1.3 | 2026-11-12 | [1.1.3.md](1.1.3.md) — tag `v1.1.3` |
